@@ -94,8 +94,8 @@ default_env = PrefixedEnv(
     FILE_CACHE_PATH=(str, tempfile.gettempdir()),
     SOCIAL_AUTH_GOOGLE_OAUTH2_KEY=(str, ""),
     SOCIAL_AUTH_GOOGLE_OAUTH2_SECRET=(str, ""),
-    SOCIAL_AUTH_GOOGLE_OAUTH2_WHITELISTED_DOMAINS=(list, []),
-    SOCIAL_AUTH_GOOGLE_OAUTH2_WHITELISTED_EMAILS=(list, []),
+    ALLOWED_EMAIL_DOMAINS=(list, []),
+    ALLOWED_EMAILS=(list, []),
     CORS_ORIGIN_WHITELIST=(list, []),
     CSRF_TRUSTED_ORIGINS=(list, []),
     USE_SSL=(bool, False),
@@ -621,22 +621,14 @@ SOCIAL_AUTH_POSTGRES_JSONFIELD = True
 # SOCIAL_AUTH_REDIRECT_IS_HTTPS = True
 SOCIAL_AUTH_GOOGLE_OAUTH2_USE_UNIQUE_USER_ID = True
 
-# Note: this only applies to django-social-auth logins, not Django local accounts (which may be
-#       created by eg django-registration)
-if env(
-    "SOCIAL_AUTH_GOOGLE_OAUTH2_WHITELISTED_DOMAINS", default=[]
-):  # only if non-empty list
-    SOCIAL_AUTH_GOOGLE_OAUTH2_WHITELISTED_DOMAINS = env(
-        "SOCIAL_AUTH_GOOGLE_OAUTH2_WHITELISTED_DOMAINS", transform=_cleanup_env_list
-    )
-    # Do we need SOCIAL_AUTH_GOOGLE_OAUTH2_WHITELISTED_DOMAINS ??
-
-if env(
-    "SOCIAL_AUTH_GOOGLE_OAUTH2_WHITELISTED_EMAILS", default=[]
-):  # only if non-empty list
-    SOCIAL_AUTH_GOOGLE_OAUTH2_WHITELISTED_EMAILS = env(
-        "SOCIAL_AUTH_GOOGLE_OAUTH2_WHITELISTED_EMAILS", transform=_cleanup_env_list
-    )
+# Enforced by laxy_backend.auth.pipeline.auth_allowed for social (Google) logins only,
+# not Django local accounts. When both are empty, social logins are refused unless DEBUG.
+ALLOWED_EMAIL_DOMAINS = [
+    d.lower() for d in env("ALLOWED_EMAIL_DOMAINS", transform=_cleanup_env_list) if d
+]
+ALLOWED_EMAILS = [
+    e.lower() for e in env("ALLOWED_EMAILS", transform=_cleanup_env_list) if e
+]
 
 # https://github.com/st4lk/django-rest-social-auth#settings
 REST_SOCIAL_OAUTH_REDIRECT_URI = "/"  # ''http://localhost:8002/'
@@ -649,7 +641,7 @@ DRFSO2_URL_NAMESPACE = "laxy_backend:rest_framework_social_oauth2"
 SOCIAL_AUTH_PIPELINE = (
     "social_core.pipeline.social_auth.social_details",
     "social_core.pipeline.social_auth.social_uid",
-    "social_core.pipeline.social_auth.auth_allowed",
+    "laxy_backend.auth.pipeline.auth_allowed",
     # 'social_core.pipeline.social_auth.social_user',
     # An alternative `social_user` step - this pipeline step is only required if
     # SOCIAL_AUTH_GOOGLE_OAUTH2_USE_UNIQUE_USER_ID was changed from False to True and you want to transparently

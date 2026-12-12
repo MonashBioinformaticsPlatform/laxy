@@ -1,8 +1,37 @@
+import logging
 import json
+
+from django.conf import settings
+from social_core.exceptions import AuthForbidden
+
 from ..view_auth import gravatar_url, create_or_get_userprofile
 
-import logging
 logger = logging.getLogger(__name__)
+
+
+def auth_allowed(backend, details, response, *args, **kwargs):
+    """
+    Replaces social_core.pipeline.social_auth.auth_allowed, which lets everyone in
+    when no allow-list is configured, and also when the provider returns no email
+    (eg a Google login that didn't request the email scope).
+    """
+    domains = settings.ALLOWED_EMAIL_DOMAINS
+    emails = settings.ALLOWED_EMAILS
+    if not domains and not emails:
+        if settings.DEBUG:
+            return
+        logger.error(
+            "Refusing social login: LAXY_ALLOWED_EMAIL_DOMAINS and LAXY_ALLOWED_EMAILS are empty"
+        )
+        raise AuthForbidden(backend)
+
+    email = (details.get("email") or "").strip().lower()
+    if backend.name.startswith("google") and response.get("email_verified") is not True:
+        raise AuthForbidden(backend)
+    if "@" not in email:
+        raise AuthForbidden(backend)
+    if email not in emails and email.rsplit("@", 1)[1] not in domains:
+        raise AuthForbidden(backend)
 
 
 def ensure_user_profile_exists(func):

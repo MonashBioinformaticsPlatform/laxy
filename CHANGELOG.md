@@ -125,6 +125,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Password hashers updated to prioritise Argon2
 - JWT token handling modernised with djangorestframework-simplejwt
 - CORS and CSRF configurations tightened to require proper URL schemes
+- Google logins are restricted to `LAXY_ALLOWED_EMAIL_DOMAINS` / `LAXY_ALLOWED_EMAILS` (renamed from `LAXY_SOCIAL_AUTH_GOOGLE_OAUTH2_WHITELISTED_DOMAINS` / `_EMAILS`, which are no longer read). A custom `auth_allowed` pipeline step replaces social-core's: it refuses logins with no email or an unverified Google email, and refuses all Google logins when both lists are empty unless `LAXY_DEBUG=yes`.
 
 ## [Previous Versions]
 
