@@ -8,6 +8,8 @@
 
 import argparse
 import logging
+import csv
+import io
 import subprocess
 import sys
 from pathlib import Path
@@ -185,6 +187,21 @@ def is_R1(fn) -> bool:
     return any([fn.endswith(f"{suf}{extn}") for suf in r1_suffixes])
 
 
+def is_contained(p, reads_path) -> bool:
+    """Reads must live under reads_path, or be laxydl symlinks into the download cache."""
+    roots = [os.path.realpath(reads_path)]
+    if os.environ.get("DOWNLOAD_CACHE_PATH"):
+        roots.append(os.path.realpath(os.environ["DOWNLOAD_CACHE_PATH"]))
+    real = os.path.realpath(p)
+    return any(os.path.commonpath([real, root]) == root for root in roots)
+
+
+def to_csv(rows) -> str:
+    buf = io.StringIO()
+    csv.writer(buf, lineterminator="\n").writerows(rows)
+    return buf.getvalue()
+
+
 def get_filelist_from_filesystem(path, strandedness="auto") -> Sequence[str]:
     """
     Recursively search a path for NGS read files and return nf-core
@@ -192,7 +209,7 @@ def get_filelist_from_filesystem(path, strandedness="auto") -> Sequence[str]:
     """
     sheetlines = []
     seen_pairs = set()
-    for root, _d, fs in os.walk(path, followlinks=True):
+    for root, _d, fs in os.walk(path):
         for f in fs:
             if is_valid_reads_extension(f):
                 name = get_name_for_readfile(f)
@@ -210,18 +227,26 @@ def get_filelist_from_filesystem(path, strandedness="auto") -> Sequence[str]:
                 if pair_path:
                     seen_pairs.add(pair_path)
 
-                if pair_path is not None and pair_path.exists():
+                if not is_contained(f_path, path):
+                    sys.stderr.write(f"Skipping {f_path}: outside {path}\n")
+                    continue
+
+                if (
+                    pair_path is not None
+                    and pair_path.exists()
+                    and is_contained(pair_path, path)
+                ):
                     if is_R1(str(f_path)):
                         sheetlines.append(
-                            f"{name},{str(f_path)},{str(pair_path)},{strandedness}"
+                            [name, str(f_path), str(pair_path), strandedness]
                         )
                     else:
                         sheetlines.append(
-                            f"{name},{str(pair_path)},{str(f_path)},{strandedness}"
+                            [name, str(pair_path), str(f_path), strandedness]
                         )
 
                 else:
-                    sheetlines.append(f"{name},{str(f_path)},,{strandedness}")
+                    sheetlines.append([name, str(f_path), "", strandedness])
 
     return sheetlines
 
@@ -239,7 +264,7 @@ def gzip_uncompressed(path):
                                new gzipped fastq paths.
     """
     gzipped_files = []
-    for root, _d, fs in os.walk(path, followlinks=True):
+    for root, _d, fs in os.walk(path):
         for f in fs:
             if f.endswith(".fastq") or f.endswith(".fq"):
                 f_path = str(Path(root, f))
@@ -331,7 +356,7 @@ used by Illumina instruments, SRA/ENA, and other sequencing platforms.
         sys.exit(1)
 
     outlines = []
-    outlines.append("sample,fastq_1,fastq_2,strandedness")
+    outlines.append(["sample", "fastq_1", "fastq_2", "strandedness"])
 
     # check if an input file is a tar archive - if so, we use the files
     # on the filesystem to generate the samplesheet rather than the
@@ -368,10 +393,13 @@ used by Illumina instruments, SRA/ENA, and other sequencing platforms.
                     r1_fn = Path(args.reads_path, r1_fn)
                 if r2_fn:
                     r2_fn = Path(args.reads_path, r2_fn)
+                for fn in (r1_fn, r2_fn):
+                    if fn and not is_contained(fn, args.reads_path):
+                        raise ValueError(f"Read file {fn} is outside {args.reads_path}")
 
-                outlines.append(f"{name},{r1_fn},{r2_fn},{args.strandedness}")
+                outlines.append([name, str(r1_fn), str(r2_fn), args.strandedness])
 
-    output_content = "\n".join(outlines)
+    output_content = to_csv(outlines)
     
     # Handle output
     if args.output and args.output != "-":
@@ -383,7 +411,7 @@ used by Illumina instruments, SRA/ENA, and other sequencing platforms.
             logging.error(f"Error writing output file: {e}")
             sys.exit(1)
     else:
-        print(output_content)
+        sys.stdout.write(output_content)
 
 
 if __name__ == "__main__":

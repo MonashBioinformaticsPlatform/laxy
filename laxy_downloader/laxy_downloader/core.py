@@ -30,6 +30,8 @@ import string
 import tempfile
 import platform
 import tarfile
+import zipfile
+import stat
 from functools import partial
 import concurrent.futures
 from http.client import responses as response_codes
@@ -272,7 +274,6 @@ def decide_existing_download(
     *,
     skip_existing: bool,
     destination_exists: bool,
-    destination_is_symlink: bool,
     destination_size: Optional[int],
     cache_exists: bool,
     cache_size: Optional[int],
@@ -282,7 +283,7 @@ def decide_existing_download(
     """
     Decide what to do with an existing destination / cache file.
 
-    Returns one of: skip, resume, copy_dest_to_cache, replace_cache, download.
+    Returns one of: skip, resume, replace_cache, download.
     """
     oversized_cache = (
         cache_exists
@@ -309,10 +310,10 @@ def decide_existing_download(
             return "skip"
         if destination_size == content_length:
             return "skip"
+        # A short destination is never promoted into the shared cache, since
+        # its bytes came from the job directory, not from the URL.
         if destination_size is not None and destination_size < content_length:
-            if destination_is_symlink:
-                return "resume"
-            return "copy_dest_to_cache"
+            return "resume"
         if destination_size is not None and destination_size > content_length:
             return "replace_cache"
         return "skip"
@@ -332,7 +333,6 @@ def inspect_existing_download(
         and os.path.lexists(destination_path)
         and (os.path.isfile(destination_path) or os.path.islink(destination_path))
     )
-    dest_is_symlink = bool(destination_path and os.path.islink(destination_path))
     dest_size = None
     if dest_exists and destination_path and os.path.isfile(destination_path):
         dest_size = os.path.getsize(destination_path)
@@ -342,7 +342,6 @@ def inspect_existing_download(
     return decide_existing_download(
         skip_existing=skip_existing,
         destination_exists=dest_exists,
-        destination_is_symlink=dest_is_symlink,
         destination_size=dest_size,
         cache_exists=cache_exists,
         cache_size=cache_size,
@@ -363,13 +362,6 @@ def apply_existing_download_decision(
 
     if decision == "skip":
         return
-    if decision == "copy_dest_to_cache":
-        if not destination_path or not cache_file:
-            return
-        os.makedirs(os.path.dirname(cache_file) or ".", exist_ok=True)
-        shutil.copy2(destination_path, cache_file)
-        _remove(destination_path)
-        return
     if decision == "replace_cache":
         _remove(cache_file)
         if cache_file:
@@ -379,6 +371,30 @@ def apply_existing_download_decision(
     if decision == "resume":
         _remove(destination_path)
         return
+
+
+def resolve_existing_download(
+    *,
+    skip_existing: bool,
+    destination_path: Optional[str],
+    cache_file: str,
+    content_length: Optional[int],
+) -> str:
+    """
+    Inspect and clean up existing destination / cache files while holding the
+    same lock download_url() uses, so concurrent jobs sharing the cache don't race.
+    """
+    with FileLock(f"{cache_file}.lock", timeout=60 * 60 * 12):
+        decision = inspect_existing_download(
+            skip_existing=skip_existing,
+            destination_path=destination_path,
+            cache_file=cache_file,
+            content_length=content_length,
+        )
+        apply_existing_download_decision(
+            decision, destination_path=destination_path, cache_file=cache_file
+        )
+    return decision
 
 
 def classify_aria_round(
@@ -1230,8 +1246,7 @@ def is_tarfile(fpath: str) -> bool:
 
 def check_archive_member_names(names: List[str]) -> None:
     """
-    Member names (eg from a URL #fragment) are user-controlled, and tar/unzip treat
-    anything starting with '-' as an option (GNU tar has options that run commands).
+    Member names (eg from a URL #fragment) are user-controlled.
 
     >>> check_archive_member_names(["reads/sample_R1.fastq.gz"])
     >>> check_archive_member_names(["--to-command=sh"])
@@ -1245,37 +1260,74 @@ def check_archive_member_names(names: List[str]) -> None:
             raise ValueError(f"Refusing to extract unsafe archive member name: {name!r}")
 
 
-def untar(cached, target_dir, extract_files: Union[List[str], None] = None):
-    if extract_files is None:
-        extract_files = []
-    check_archive_member_names(extract_files)
+# ponytail: a member count cap plus a total-size vs free-space check; this
+# doesn't account for other jobs filling the same disk concurrently.
+MAX_ARCHIVE_MEMBERS = 100_000
 
-    if is_tarfile(cached):
-        cmd = ["tar", "xvf", cached, "-C", target_dir, "--"]
-        cmd.extend(extract_files)
-        result = subprocess.run(cmd)
-        result.check_returncode()
-    else:
+
+def check_archive_fits(member_count: int, total_size: int, target_dir) -> None:
+    if member_count > MAX_ARCHIVE_MEMBERS:
+        raise ValueError(
+            f"Archive has {member_count} members (limit {MAX_ARCHIVE_MEMBERS})"
+        )
+    free = shutil.disk_usage(target_dir).free
+    if total_size > free:
+        raise ValueError(
+            f"Archive needs {total_size} bytes but only {free} are free in {target_dir}"
+        )
+
+
+def _selected(name: str, extract_files: List[str]) -> bool:
+    """Match a member, or anything under a directory member, like tar's member arguments."""
+    name = PurePosixPath(name).as_posix()
+    return any(
+        name == want or name.startswith(want + "/")
+        for want in (PurePosixPath(f).as_posix() for f in extract_files)
+    )
+
+
+def untar(cached, target_dir, extract_files: Union[List[str], None] = None) -> None:
+    # filter="data" refuses absolute paths, '..', device nodes and any
+    # symlink/hardlink that resolves outside target_dir.
+    extract_files = extract_files or []
+    check_archive_member_names(extract_files)
+    if not is_tarfile(cached):
         raise ValueError(f"{cached} is not a tar file")
 
-    return result
+    with tarfile.open(cached) as tf:
+        members = tf.getmembers()
+        if extract_files:
+            members = [m for m in members if _selected(m.name, extract_files)]
+            if not members:
+                raise ValueError(f"{extract_files} not found in {cached}")
+        check_archive_fits(len(members), sum(m.size for m in members), target_dir)
+        tf.extractall(target_dir, members=members, filter="data")
 
 
-def unzip(cached, target_dir, extract_files: Union[List[str], None] = None):
-    if extract_files is None:
-        extract_files = []
-    # unzip has no '--', and still parses -x / -d after the member list
+def unzip(cached, target_dir, extract_files: Union[List[str], None] = None) -> None:
+    extract_files = extract_files or []
     check_archive_member_names(extract_files)
-
-    if is_zipfile(cached):
-        cmd = ["unzip", "-n", "-d", target_dir, cached]
-        cmd.extend(extract_files)
-        result = subprocess.run(cmd)
-        result.check_returncode()
-    else:
+    if not is_zipfile(cached):
         raise ValueError(f"{cached} is not a zip file")
 
-    return result
+    dest = os.path.realpath(target_dir)
+    with zipfile.ZipFile(cached) as zf:
+        members = zf.infolist()
+        if extract_files:
+            members = [m for m in members if _selected(m.filename, extract_files)]
+            if not members:
+                raise ValueError(f"{extract_files} not found in {cached}")
+        check_archive_fits(len(members), sum(m.file_size for m in members), dest)
+        for info in members:
+            if stat.S_ISLNK(info.external_attr >> 16):
+                raise ValueError(f"Refusing to extract symlink {info.filename!r}")
+            path = os.path.join(dest, info.filename)
+            if os.path.commonpath([os.path.realpath(path), dest]) != dest:
+                raise ValueError(f"Refusing to extract {info.filename!r} outside {dest}")
+            # Same as 'unzip -n': never overwrite existing files
+            if not info.is_dir() and os.path.lexists(path):
+                continue
+            zf.extract(info, dest)
 
 
 def recursively_sanitize_filenames(

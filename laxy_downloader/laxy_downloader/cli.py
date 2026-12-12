@@ -41,8 +41,7 @@ from .core import (
     async_notify_event,
     get_content_length,
     parse_optional_int,
-    inspect_existing_download,
-    apply_existing_download_decision,
+    resolve_existing_download,
     classify_aria_round,
     retry_wait_seconds,
     ARIA_MAX_ROUNDS,
@@ -349,7 +348,7 @@ def _run_download_cli(args, rpc_secret=None):
                         f"Could not determine Content-Length for {url}: {ex}"
                     )
 
-                decision = inspect_existing_download(
+                decision = resolve_existing_download(
                     skip_existing=args.skip_existing,
                     destination_path=filepath,
                     cache_file=cached,
@@ -364,9 +363,6 @@ def _run_download_cli(args, rpc_secret=None):
                         f"{filename} is incomplete or has leftover aria2 state "
                         f"({decision}); will resume."
                     )
-                apply_existing_download_decision(
-                    decision, destination_path=filepath, cache_file=cached
-                )
 
             urls.difference_update(skip_urls)
         elif args.cache_path:
@@ -381,16 +377,12 @@ def _run_download_cli(args, rpc_secret=None):
                     )
                 except Exception:
                     pass
-                decision = inspect_existing_download(
+                resolve_existing_download(
                     skip_existing=False,
                     destination_path=None,
                     cache_file=cached,
                     content_length=content_length,
                 )
-                if decision == "replace_cache":
-                    apply_existing_download_decision(
-                        decision, destination_path=None, cache_file=cached
-                    )
 
         succeeded_urls = set()
         failed_url_errors = {}
@@ -472,19 +464,18 @@ def _run_download_cli(args, rpc_secret=None):
                                 status.get("totalLength")
                             )
                         if (
-                            content_length is not None
-                            and cache_size is not None
-                            and cache_size > content_length
-                        ):
-                            logger.warning(
-                                f"Cached file for {url} is larger than "
-                                f"Content-Length ({cache_size} > {content_length}); "
-                                "discarding and re-downloading."
-                            )
-                            apply_existing_download_decision(
-                                "replace_cache",
+                            resolve_existing_download(
+                                skip_existing=False,
                                 destination_path=None,
                                 cache_file=cached,
+                                content_length=content_length,
+                            )
+                            == "replace_cache"
+                        ):
+                            logger.warning(
+                                f"Cached file for {url} was larger than "
+                                f"Content-Length ({cache_size} > {content_length}); "
+                                "discarded for re-download."
                             )
                             cache_size = None
                         error_message = status.get("errorMessage") or ""

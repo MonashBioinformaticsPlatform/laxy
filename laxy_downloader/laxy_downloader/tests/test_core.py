@@ -12,6 +12,7 @@ from ..core import (
     apply_existing_download_decision,
     classify_aria_round,
     decide_existing_download,
+    resolve_existing_download,
     download_url,
     get_content_length,
 )
@@ -676,7 +677,6 @@ def test_decide_existing_download_skip_when_sizes_match():
         decide_existing_download(
             skip_existing=True,
             destination_exists=True,
-            destination_is_symlink=True,
             destination_size=100,
             cache_exists=True,
             cache_size=100,
@@ -692,7 +692,6 @@ def test_decide_existing_download_resume_when_cache_short():
         decide_existing_download(
             skip_existing=True,
             destination_exists=True,
-            destination_is_symlink=True,
             destination_size=40,
             cache_exists=True,
             cache_size=40,
@@ -708,7 +707,6 @@ def test_decide_existing_download_resume_when_aria2_control_present():
         decide_existing_download(
             skip_existing=True,
             destination_exists=True,
-            destination_is_symlink=True,
             destination_size=100,
             cache_exists=True,
             cache_size=100,
@@ -724,7 +722,6 @@ def test_decide_existing_download_replace_oversized_cache():
         decide_existing_download(
             skip_existing=True,
             destination_exists=True,
-            destination_is_symlink=False,
             destination_size=150,
             cache_exists=True,
             cache_size=150,
@@ -735,19 +732,18 @@ def test_decide_existing_download_replace_oversized_cache():
     )
 
 
-def test_decide_existing_download_copy_short_destination_to_cache():
+def test_decide_existing_download_never_promotes_short_destination():
     assert (
         decide_existing_download(
             skip_existing=True,
             destination_exists=True,
-            destination_is_symlink=False,
             destination_size=40,
             cache_exists=False,
             cache_size=None,
             aria2_control_exists=False,
             content_length=100,
         )
-        == "copy_dest_to_cache"
+        == "resume"
     )
 
 
@@ -767,19 +763,21 @@ def test_apply_existing_download_decision_keeps_short_cache(temp_dir):
     assert not os.path.lexists(dest)
 
 
-def test_apply_existing_download_decision_copies_dest_to_cache(temp_dir):
+def test_resolve_existing_download_leaves_cache_alone(temp_dir):
     cache_file = os.path.join(temp_dir, "cached")
     dest = os.path.join(temp_dir, "sample.fastq.gz")
     with open(dest, "wb") as f:
-        f.write(b"partial-bytes")
+        f.write(b"attacker-bytes")
 
-    apply_existing_download_decision(
-        "copy_dest_to_cache", destination_path=dest, cache_file=cache_file
+    decision = resolve_existing_download(
+        skip_existing=True,
+        destination_path=dest,
+        cache_file=cache_file,
+        content_length=100,
     )
 
-    assert os.path.exists(cache_file)
-    with open(cache_file, "rb") as f:
-        assert f.read() == b"partial-bytes"
+    assert decision == "resume"
+    assert not os.path.exists(cache_file)
     assert not os.path.lexists(dest)
 
 

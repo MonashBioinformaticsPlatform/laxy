@@ -2,6 +2,7 @@
 from typing import List, Callable, Generator
 import os
 import sys
+import csv
 import stat
 import subprocess
 from fnmatch import fnmatch
@@ -31,6 +32,11 @@ def find(base_paths: List, f: Callable) -> Generator[str, None, None]:
                 fpath = os.path.join(root, fi)
                 if f(fpath):
                     yield fpath
+
+
+def is_contained(relpath: str, allowed_roots: List[str]) -> bool:
+    real = os.path.realpath(relpath)
+    return any(os.path.commonpath([real, root]) == root for root in allowed_roots)
 
 
 def get_md5(file_path, blocksize=512):
@@ -117,21 +123,27 @@ if __name__ == "__main__":
         metadata = "{}"
     metadata = json.dumps(json.loads(metadata))
 
+    # Job inputs are symlinks into the laxydl download cache; any other link
+    # leading outside the job directory must not be registered as a job file.
+    cache_path = os.environ.get("DOWNLOAD_CACHE_PATH") or "../../cache"
+    allowed_roots = [os.path.realpath("."), os.path.realpath(cache_path)]
+
     existing_paths = []
     if os.path.exists(manifest_file):
-        with open(manifest_file, "r") as fh:
-            for l in fh:
-                s = l.split(",")
-                existing_paths.append(s[1].strip('"'))
+        with open(manifest_file, "r", newline="") as fh:
+            existing_paths = [row[1] for row in csv.reader(fh) if len(row) > 1]
 
     write_header = not os.path.exists(manifest_file)
 
-    with open(manifest_file, "a") as fh:
+    with open(manifest_file, "a", newline="") as fh:
+        writer = csv.writer(fh, quoting=csv.QUOTE_ALL)
         if write_header:
             if location_base:
-                fh.write("checksum,filepath,location,type_tags,metadata\n")
+                writer.writerow(
+                    ["checksum", "filepath", "location", "type_tags", "metadata"]
+                )
             else:
-                fh.write("checksum,filepath,type_tags,metadata\n")
+                writer.writerow(["checksum", "filepath", "type_tags", "metadata"])
 
         for hit in find([base_path], lambda fn: fnmatch(fn, glob_pattern)):
             relpath = lstrip_dotslash(hit)
@@ -143,11 +155,14 @@ if __name__ == "__main__":
                 continue
             if not os.path.exists(relpath):
                 continue
+            if not is_contained(relpath, allowed_roots):
+                print(f"Skipping {relpath!r}: resolves outside the job", file=sys.stderr)
+                continue
             checksum = f"md5:{get_md5(relpath)}"
             if location_base:
-                fh.write(
-                    f'"{checksum}","{relpath}","{location_base}/{relpath}","{tags}",{metadata}\n'
+                writer.writerow(
+                    [checksum, relpath, f"{location_base}/{relpath}", tags, metadata]
                 )
             else:
-                fh.write(f'"{checksum}","{relpath}","{tags}",{metadata}\n')
+                writer.writerow([checksum, relpath, tags, metadata])
             existing_paths.append(relpath)
