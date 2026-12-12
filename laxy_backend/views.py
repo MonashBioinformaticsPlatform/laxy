@@ -1177,7 +1177,7 @@ class JobFileView(StreamFileMixin, GetMixin, JSONView):
         data["path"] = str(fpath)
         location = data.get("location", None)
         if not location:
-            data["location"] = laxy_sftp_url(job, f"{fpath}/{fname}")
+            data["location"] = laxy_sftp_url(job, path=f"{fpath}/{fname}")
 
         elif not urlparse(location).scheme:
             return HttpResponse(

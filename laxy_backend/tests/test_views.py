@@ -56,6 +56,7 @@ def _create_user_and_login(username="testuser", password="testpass", is_superuse
     return (admin_user, client)
 
 
+@override_settings(FILE_LOCATION_ROOT=tempfile.gettempdir())
 class FileViewTest(TestCase):
     def setUp(self):
         user, user_client = _create_user_and_login(
@@ -125,23 +126,13 @@ class FileViewTest(TestCase):
         self.assertEqual(new_file.owner, self.user)
         self.assertDictEqual(new_file.metadata, {"tags": ["text", "interesting"]})
 
-    def test_create_file_with_scheme_file(self):
-        job_json = {
-            "location": "file:///tmp/file_on_disk.txt",
-        }
-
+    def test_create_file_with_scheme_file_rejected(self):
         response = self.user_client.post(
             reverse("laxy_backend:create_file"),
-            data=json.dumps(job_json),
+            data=json.dumps({"location": "file:///tmp/file_on_disk.txt"}),
             content_type="application/json",
         )
-
-        # TODO: for some reason file:// URLs are giving a validation error,
-        #       returning 400
-        import sys
-
-        sys.stderr.write(json.dumps(response.data, indent=2))
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 400)
 
     def test_get_file_unauthenticated(self):
         client = APIClient()
@@ -361,9 +352,9 @@ class FileViewTest(TestCase):
             content_type="application/json",
         )
 
-        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.status_code, 201, response.content)
         f_obj = File.objects.get(id=response.data.get("id"))
-        laxified_url = laxy_sftp_url(job, frelpath)
+        laxified_url = laxy_sftp_url(job, path=str(frelpath))
         self.assertEqual(f_obj.location, laxified_url)
         job = Job.objects.get(id=job.id)
         self.assertEqual(f_obj, job.output_files.get_files().first())

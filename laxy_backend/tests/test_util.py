@@ -87,6 +87,7 @@ class UtilFunctionsTest(TestCase):
 
 
 @patch("laxy_backend.util.cache_memoize", no_op_decorator)
+@patch("laxy_backend.util.assert_public_url", new=lambda url: None)
 class TestFindFilenameAndSizeFromUrl(TestCase):
 
     @patch("laxy_backend.util.requests.head")
@@ -114,12 +115,9 @@ class TestFindFilenameAndSizeFromUrl(TestCase):
         self.assertEqual(filename, "test.txt")
         self.assertIsNone(size)
 
-    def test_file_url(self):
-        url = "file:///path/to/test.txt"
-        with patch("os.path.getsize", return_value=2048):
-            filename, size = find_filename_and_size_from_url(url)
-        self.assertEqual(filename, "test.txt")
-        self.assertEqual(size, 2048)
+    def test_file_url_refused(self):
+        with self.assertRaises(ValueError):
+            find_filename_and_size_from_url("file:///proc/self/environ")
 
     @patch("laxy_backend.util.requests.head")
     def test_url_with_query_and_fragment(self, mock_head):

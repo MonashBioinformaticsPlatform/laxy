@@ -247,6 +247,10 @@ AWS_SECRET_ACCESS_KEY = env("AWS_SECRET_ACCESS_KEY")
 
 FILE_CACHE_PATH = env("FILE_CACHE_PATH")
 
+# file:// File locations can only be read from below this directory, and are disabled when
+# None. Users can't create file:// locations via the API; this is for tests and local mounts.
+FILE_LOCATION_ROOT = None
+
 DEFAULT_JOB_BASE_PATH = "/tmp"
 """
 The base path where job directories will be created if `base_dir` isn't 

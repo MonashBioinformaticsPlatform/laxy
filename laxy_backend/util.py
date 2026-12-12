@@ -5,6 +5,8 @@ import string
 import re
 import shlex
 import uuid
+import ipaddress
+import socket
 import base64
 from collections import OrderedDict
 import json
@@ -20,7 +22,7 @@ import unicodedata
 from text_unidecode import unidecode
 from contextlib import contextmanager
 
-from urllib.parse import urlparse, unquote, parse_qs
+from urllib.parse import urlparse, unquote, parse_qs, urljoin
 from cache_memoize import cache_memoize
 
 import django
@@ -98,6 +100,34 @@ def ordereddicts_to_dicts(d: OrderedDict) -> dict:
     return json.loads(json.dumps(d))
 
 
+def assert_public_url(url: str) -> None:
+    """
+    Raise ValueError unless `url` is http(s) and its host resolves only to public
+    (globally routable) addresses. Used before any server-side fetch of a user-supplied
+    URL, so users can't reach internal services, the Docker network or cloud metadata.
+    """
+    parsed = urlparse(url)
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
+        raise ValueError(f"Refusing to fetch non-http(s) URL: {url}")
+    # ponytail: checked at resolve time, not connect time, so DNS rebinding can slip
+    # through; pin the resolved address in the connection adapter if that matters.
+    try:
+        infos = socket.getaddrinfo(parsed.hostname, parsed.port or None)
+    except socket.gaierror as e:
+        raise ValueError(f"Cannot resolve host for {url}") from e
+    for *_, sockaddr in infos:
+        if not ipaddress.ip_address(sockaddr[0].split("%")[0]).is_global:
+            raise ValueError(
+                f"Refusing to fetch {url}: {parsed.hostname} is not a public address"
+            )
+
+
+def check_redirect_is_public(response, *args, **kwargs):
+    """requests response hook that refuses redirects to non-public addresses."""
+    if response.is_redirect:
+        assert_public_url(urljoin(response.url, response.headers["location"]))
+
+
 @backoff.on_exception(
     backoff.expo,
     (requests.exceptions.RequestException, urllib.error.URLError),
@@ -105,6 +135,8 @@ def ordereddicts_to_dicts(d: OrderedDict) -> dict:
     jitter=backoff.full_jitter,
 )
 def requests_head_with_retries(url, **kwargs):
+    assert_public_url(url)
+    kwargs.setdefault("hooks", {"response": check_redirect_is_public})
     response = requests.head(url, **kwargs)
     response.raise_for_status()
     return response
@@ -118,7 +150,7 @@ def find_filename_and_size_from_url(url, sanitize_name=True, **kwargs):
     isn't present, and raises a ValueError if it can't be determined
     via path splitting.
 
-    Supports http://, https://, ftp://, sftp:// and file:// schemes.
+    Supports http://, https://, ftp:// and sftp:// schemes.
 
     Keyword args are passed directly to requests.head, so custom authentication
     or headers can be set (eg headers={'Authorization': 'Bearer blafoo'})
@@ -131,6 +163,9 @@ def find_filename_and_size_from_url(url, sanitize_name=True, **kwargs):
     scheme = urlparse(url).scheme.lower()
     file_size = None
     filename = None
+    if scheme == "file":
+        raise ValueError(f"file:// URLs are not supported: {url}")
+
     if scheme in ["http", "https"]:
         try:
             head = requests_head_with_retries(url, **kwargs)
@@ -145,7 +180,8 @@ def find_filename_and_size_from_url(url, sanitize_name=True, **kwargs):
             file_size = head.headers.get("content-length", None)
             if file_size is not None:
                 file_size = int(file_size)
-        except requests.exceptions.RequestException as e:
+        except (requests.exceptions.RequestException, ValueError) as e:
+            # ValueError: assert_public_url refused the host, so fall back to the URL path
             pass
             # raise ValueError(f"Failed to retrieve headers for URL: {url}") from e
 
@@ -160,11 +196,8 @@ def find_filename_and_size_from_url(url, sanitize_name=True, **kwargs):
 
     # Apache etc (in some configurations) doesn't set the Content-Disposition header,
     # so we fallback to using the URL path to get a filename when filename=None
-    if filename is None or (scheme == "file" or scheme == "ftp" or scheme == "sftp"):
+    if filename is None or (scheme == "ftp" or scheme == "sftp"):
         filename = os.path.basename(urlparse(url).path)
-
-    if scheme == "file":
-        file_size = os.path.getsize(urlparse(url).path)
 
     if not filename:
         raise ValueError(f"Could not find a filename for: {url}")

@@ -134,6 +134,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Job scripts and laxydl use only sanitised names for genome files and nf-core sample IDs. The nf-core scripts no longer evaluate the min-reads options as bash arithmetic.
 - `sanitize_filename` no longer returns `.`, `..`, an empty name or a leading `-`.
 - User-derived values are no longer passed through Fabric's `shell_env`.
+- File locations are restricted:
+  - `file://` locations can no longer be created through the API, and are only readable below the new `FILE_LOCATION_ROOT` setting (unset by default, which disables them).
+  - `laxy+sftp://` locations must be below a job directory owned by the user (or the job owner, for bulk registration) and may not contain `..`. Reads and deletes on the compute host refuse such paths too.
+  - Server-side fetches of user URLs (file content proxying, filename lookups, remote browse) refuse hosts that resolve to private, loopback, link-local or other non-public addresses, including after redirects.
 
 ## [Previous Versions]
 

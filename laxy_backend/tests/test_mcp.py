@@ -239,6 +239,7 @@ class McpEndpointTest(TransactionTestCase):
     SECURE_SSL_REDIRECT=False,
     USE_SSL=False,
 )
+@override_settings(FILE_LOCATION_ROOT=tempfile.gettempdir())
 class McpDownloadTokenTest(TransactionTestCase):
     def setUp(self):
         self.user = User.objects.create_user(

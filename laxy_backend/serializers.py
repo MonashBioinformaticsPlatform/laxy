@@ -4,7 +4,7 @@ from collections import OrderedDict
 from django.utils import timezone
 from datetime import timedelta
 from django.contrib.contenttypes.models import ContentType
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import urlparse
 
 import pydash
@@ -198,14 +198,24 @@ class FileSerializer(BaseModelSerializer):
         )
         error_status_codes = status_codes()
 
-    def create(self, validated_data):
-        location = validated_data.get("location", None)
-        scheme = urlparse(location).scheme.lower()
-        if scheme == "laxy+sftp" and not is_valid_laxy_sftp_url(location):
-            raise ValidationError(
-                "Invalid laxy+ftp:// URL (does ComputeResource exist ?)"
-            )
+    def validate_location(self, location: str) -> str:
+        if urlparse(location).scheme.lower() != "laxy+sftp":
+            return location
+        if not is_valid_laxy_sftp_url(location):
+            raise ValidationError("Invalid laxy+sftp:// URL (does ComputeResource exist ?)")
+        parts = PurePosixPath(urlparse(location).path).parts
+        if ".." in parts or len(parts) < 3:
+            raise ValidationError("laxy+sftp:// path must be inside a job directory")
+        request = self.context.get("request")
+        user = self.context.get("user") or getattr(request, "user", None)
+        if user is None or not (
+            user.is_superuser
+            or models.Job.objects.filter(id=parts[1], owner=user).exists()
+        ):
+            raise ValidationError("laxy+sftp:// location must be in one of your jobs")
+        return location
 
+    def create(self, validated_data):
         f = models.File.objects.create(**validated_data)
         f.save()
         return f

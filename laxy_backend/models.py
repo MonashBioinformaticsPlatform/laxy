@@ -11,7 +11,7 @@ import math
 import secrets
 import json
 import csv
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import urlparse
 import base64
 from uuid import uuid4
@@ -83,9 +83,9 @@ else:
     from django.db.models import JSONField
 
 SCHEME_STORAGE_CLASS_MAPPING = {
-    "file": "django.core.files.storage.FileSystemStorage",
     "sftp": "storages.backends.sftpstorage.SFTPStorage",
     "laxy+sftp": "storages.backends.sftpstorage.SFTPStorage",
+    "file": "django.core.files.storage.FileSystemStorage",
 }
 """
 Maps URL schemes to Django storage backends that can handle them.
@@ -132,13 +132,14 @@ class URIValidator(URLValidator):
         "laxy+sftp",
         "s3",
         "magnet",
-        "file",
     )
 
     def __call__(self, value):
         try:
-            scheme = urlparse(value).scheme
-            # skip additional validation of file, magnet, s3 etc
+            scheme = urlparse(value).scheme.lower()
+            if scheme not in self.schemes:
+                raise ValidationError(f"Unsupported URL scheme: {scheme}", code=self.code)
+            # skip additional validation of magnet, s3 etc
             # since the regexes used in URLValidator assumes web addresses
             # with hosts/IPs etc
             if scheme not in super().schemes:
@@ -952,7 +953,7 @@ class Job(Expires, Timestamped, UUIDModel):
             if row.get("metadata", None):
                 row["metadata"] = json.loads(row["metadata"])
 
-            f = FileBulkRegisterSerializer(data=row)
+            f = FileBulkRegisterSerializer(data=row, context={"user": self.owner})
             if f.is_valid(raise_exception=True):
 
                 # Check if file exists by path in input/output filesets already,
@@ -961,7 +962,9 @@ class Job(Expires, Timestamped, UUIDModel):
                 fname = f.validated_data["name"]
                 existing = self.get_files().filter(name=fname, path=fpath).first()
                 if existing:
-                    f = FileBulkRegisterSerializer(existing, data=row, partial=True)
+                    f = FileBulkRegisterSerializer(
+                        existing, data=row, partial=True, context={"user": self.owner}
+                    )
                     f.is_valid(raise_exception=True)
                     f_obj = f.instance
 
@@ -1252,21 +1255,11 @@ def get_storage_class_for_location(
 
         return compute.sftp_storage
 
-    # TODO: This needs to be carefully reworked or removed. The intention would be to refer to a mountpoint
-    #       relative to the Laxy backend server filesystem (eg an NFS mount), however there is scope for
-    #       reading arbitrary files on the server if implemented incorrectly.
-    elif scheme == "file":
-        # raise NotImplementedError('file:// URLs are currently not supported')
-        # TODO: location defaults to Djangos MEDIA_ROOT setting. If we were to use mount points local to the
-        # backend filesystem, we need a mechanism to set this location (eg to something equivalent to
-        # `base_dir` in the ComputeResource extra params. Setting location to something like
-        # `/scratch/jobs/{job_id}/` per-job should mitigate some of the risk here (assuming Django's
-        # FileSystemStorage doesn't allow relative/paths/like/../../../this/ outside the base location.
-        storage_class_path = SCHEME_STORAGE_CLASS_MAPPING.get(scheme, None)
-        if storage_class_path is None:
-            raise ValueError(f"No storage class found for scheme: {scheme}")
-        storage_class = import_string(storage_class_path)
-        return storage_class(location="/")
+    elif scheme == "file" and getattr(settings, "FILE_LOCATION_ROOT", None):
+        # FileSystemStorage refuses paths that resolve outside its location.
+        storage_class = import_string(SCHEME_STORAGE_CLASS_MAPPING[scheme])
+        return storage_class(location=settings.FILE_LOCATION_ROOT)
+
     else:
         raise NotImplementedError(
             f"Unsupported scheme or storage backend for file location: {location}"
@@ -1717,6 +1710,11 @@ class File(Timestamped, UUIDModel):
         base_dir = compute.extra.get(
             "base_dir", getattr(settings, "DEFAULT_JOB_BASE_PATH")
         )
+        # url.path is /{job_id}/{path}. Refusing '..' keeps reads and deletes inside a job
+        # directory; which job the user may touch is checked when the File is created.
+        parts = PurePosixPath(url.path).parts
+        if ".." in parts or len(parts) < 3:
+            raise ValueError(f"laxy+sftp path must be inside a job directory: {location}")
         file_path = str(Path(base_dir) / Path(url.path).relative_to("/"))
 
         return file_path
@@ -1793,13 +1791,8 @@ class File(Timestamped, UUIDModel):
             # setattr(filelike, 'name', self.name)
             return filelike
 
-        # TODO: This needs to be carefully reworked or removed. The intention would be to refer to a mountpoint
-        #       relative to the Laxy backend server filesystem (eg an NFS mount), however there is scope for
-        #       reading arbitrary files on the server if implemented incorrectly.
         elif scheme == "file":
-            # raise NotImplementedError('file:// URLs are currently not supported')
-            storage = self._get_storage_class()
-            return storage.open(self.full_path)
+            return self._get_storage_class().open(self.full_path)
 
         elif scheme in ["http", "https", "ftp", "ftps", "data"]:
             response = request_with_retries(

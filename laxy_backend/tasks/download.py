@@ -33,7 +33,12 @@ from celery.exceptions import (Ignore,
 from ..models import Job, ComputeResource, File
 
 from celery.utils.log import get_task_logger
-from ..util import b62encode, find_filename_and_size_from_url
+from ..util import (
+    b62encode,
+    find_filename_and_size_from_url,
+    assert_public_url,
+    check_redirect_is_public,
+)
 
 logger = get_task_logger(__name__)
 
@@ -66,9 +71,8 @@ def request_with_retries(*args, **kwargs):
     """
 
     url = args[1]
-    scheme = urlparse(url)
-    if scheme in ['ftp', 'ftps', 'data']:
-        return urllib.request.urlopen(url)
+    assert_public_url(url)
+    kwargs.setdefault("hooks", {"response": check_redirect_is_public})
 
     # headers = copy(global_headers)
     headers = {}
