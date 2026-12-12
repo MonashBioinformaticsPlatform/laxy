@@ -81,7 +81,7 @@ services:
       - RABBITMQ_DEFAULT_PASS=pass
     ports:
       # rabbitmq management port accessible on host for monitoring, debugging
-      - "15672:15672"
+      - "127.0.0.1:15672:15672"
     restart: unless-stopped
     deploy:
     networks:
@@ -171,7 +171,7 @@ services:
       - LAXY_DEBUG=no
       # - FLOWER_BASIC_AUTH=${FLOWER_USER:?must_set_FLOWER_USER_env_var}:${FLOWER_PASS:?must_set_FLOWER_PASS_env_var}
     ports:
-      - '5556:5556'
+      - '127.0.0.1:5556:5556'
     networks:
       - private
 

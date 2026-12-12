@@ -7,7 +7,7 @@ services:
   db:
     ports:
       # postgres accessible on the host at 5433 for debugging
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
 
   django:
     image: laxy:dev
@@ -26,11 +26,11 @@ services:
       - DEBUGGER_PORT=21004
     volumes:
       - .:/app
-    # Django app is publicly accessible without reverse proxy
+    # Django app accessible on the host without reverse proxy
     ports:
-      - "8001:8001"
+      - "127.0.0.1:8001:8001"
       # Debugger port
-      - "21004:21004"
+      - "127.0.0.1:21004:21004"
     logging:
       driver: "json-file"
       options:
@@ -62,9 +62,9 @@ services:
       - LAXY_FRONTEND_GOOGLE_OAUTH_CLIENT_ID=${LAXY_SOCIAL_AUTH_GOOGLE_OAUTH2_KEY}
     volumes:
       - .:/app
-    # Frontend webpack-dev-server publicly accessible on port 8002
+    # Frontend webpack-dev-server accessible on the host on port 8002
     ports:
-      - "8002:8002"
+      - "127.0.0.1:8002:8002"
     logging:
       driver: "json-file"
       options:
@@ -95,7 +95,7 @@ services:
       # We use a volume here since on OSX conda seems to have issues with host directory mounts
       - fake-cluster-scratch:/scratch
     ports:
-      - "22222:22222"
+      - "127.0.0.1:22222:22222"
     logging:
       driver: "json-file"
       options:
@@ -118,7 +118,7 @@ services:
       # We use a volume here since on OSX conda seems to have issues with host directory mounts
       - fake-archive-storage:/archive
     ports:
-      - "2223:2222"
+      - "127.0.0.1:2223:2222"
     logging:
       driver: "json-file"
       options:
@@ -132,7 +132,7 @@ services:
     image: scrapinghub/splash:latest
     command: --disable-lua --disable-browser-caches --max-timeout 300
     ports:
-      - "8050:8050"
+      - "127.0.0.1:8050:8050"
     depends_on:
       - django
     #  - queue-high
@@ -180,4 +180,4 @@ services:
     restart: "no"
     ports:
       # dev
-      - "9999:80"
+      - "127.0.0.1:9999:80"

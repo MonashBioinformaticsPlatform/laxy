@@ -139,7 +139,7 @@ services:
     #     - LAXY_BROKER_URL=redis://redis:6379/0
     #     - FLOWER_BASIC_AUTH=user:pass
     ports:
-      - "5556:5556"
+      - "127.0.0.1:5556:5556"
     working_dir: /app
     command: sh -c "sleep 30 && celery -A laxy flower --port=5556"
     # entrypoint:

@@ -3,7 +3,7 @@ services:
   db:
     ports:
       # postgres accessible on the host at 5433 for debugging
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
 
   rabbitmq:
     environment:
@@ -11,7 +11,7 @@ services:
       - RABBITMQ_DEFAULT_PASS=pass
     ports:
       # rabbitmq management port accessible on host for monitoring, debugging
-      - "15672:15672"
+      - "127.0.0.1:15672:15672"
 
   django:
     image: laxy:latest
@@ -64,7 +64,7 @@ services:
     volumes:
       - ./.fake-cluster-scratch:/scratch
     ports:
-      - "22222:22222"
+      - "127.0.0.1:22222:22222"
     logging:
       driver: "json-file"
       options:
@@ -141,7 +141,7 @@ services:
     environment:
       - FLOWER_BASIC_AUTH=user:pass
     ports:
-      - "5556:5556"
+      - "127.0.0.1:5556:5556"
     volumes:
       - .:/app
 
@@ -219,7 +219,7 @@ services:
   splash:
     command: --disable-lua --disable-browser-caches --max-timeout 300
     ports:
-      - "8050:8050"
+      - "127.0.0.1:8050:8050"
 
 # This method of 'cron-via-docker-restarts' will only work in Swarm mode, due to use of 'deploy'
 #  ssl-certs-restart-daily:
