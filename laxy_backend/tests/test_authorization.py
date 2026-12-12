@@ -159,3 +159,33 @@ class CrossUserAuthorizationTest(TestCase):
         self.assertEqual(r.status_code, 200, r.content)
         self.assertEqual(r.json()["redirect"], counts.metadata["degust_url"])
         self.assertIn(APIClient().post(url + "&force_new=1").status_code, (401, 403))
+
+    def test_compute_resource_choice_limited_to_top_ranked(self):
+        top = ComputeResource.objects.get(name="default")
+        top.priority = 10
+        top.save()
+        low = ComputeResource.objects.create(
+            owner=self.owner, host="127.0.0.2", status=ComputeResource.STATUS_ONLINE,
+            name="low", priority=1, extra={"base_dir": get_tmp_dir()},
+        )
+        url = reverse("laxy_backend:create_job")
+
+        def create(client, compute_id):
+            body = {"status": "hold", "params": json.dumps({"pipeline": "nf-core-rnaseq"}), "compute_resource": compute_id}
+            return client.post(url, data=json.dumps(body), content_type="application/json")
+
+        self.assertEqual(create(self.owner_client, low.id).status_code, 400)
+        self.assertEqual(create(self.owner_client, "doesnotexist1234567890").status_code, 400)
+        r = create(self.owner_client, top.id)
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(Job.objects.get(id=r.json()["id"]).compute_resource_id, top.id)
+
+        admin, admin_client = _create_user_and_login("admin", "adminpass", is_superuser=True)
+        r = create(admin_client, low.id)
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(Job.objects.get(id=r.json()["id"]).compute_resource_id, low.id)
+
+        job_url = reverse("laxy_backend:job", args=[self.job.id])
+        r = self.owner_client.patch(job_url, data=json.dumps({"compute_resource": low.id}), content_type="application/json")
+        self.assertEqual(r.status_code, 403)
+        self.assertIsNone(Job.objects.get(id=self.job.id).compute_resource_id)

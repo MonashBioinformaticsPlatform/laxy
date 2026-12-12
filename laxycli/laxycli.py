@@ -551,7 +551,9 @@ def main():
         default=None,
         help="Explicit ComputeResource id to run the job on, bypassing the "
         "backend's auto-selection (highest-priority online resource "
-        "matching the owner's email domain rule). Use this on environments "
+        "matching the owner's email domain rule). Superusers only; other "
+        "users can only name the resource auto-selection would choose. "
+        "Use this on environments "
         "with multiple registered compute resources to avoid accidentally "
         "targeting a real HPC cluster instead of a local test resource.",
     )

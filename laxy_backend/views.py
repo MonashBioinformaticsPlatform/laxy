@@ -77,7 +77,7 @@ from rest_framework.views import APIView
 from rest_framework_csv.renderers import PaginatedCSVRenderer
 from guardian.shortcuts import get_objects_for_user
 
-from typing import Dict, List, Union
+from typing import Dict, List, Optional, Union
 import urllib
 from urllib.parse import urlparse, parse_qs, unquote
 from wsgiref.util import FileWrapper
@@ -1952,6 +1952,16 @@ class JobView(JSONPatchMixin, JSONView):
         job = self.get_object()
         original_status = job.status
 
+        if (
+            "compute_resource" in request.data
+            and request.data["compute_resource"] != job.compute_resource_id
+            and not request.user.is_superuser
+        ):
+            return Response(
+                {"compute_resource": ["Only administrators can change a job's compute resource"]},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         patchable_fields = Job.ExtraMeta.patchable_fields
         if self._is_json_patch_content_type(request):
             for field in patchable_fields:
@@ -2282,6 +2292,18 @@ class JobCreate(JSONView):
                         reason=f"sample_cart {samplecart_id} does not exist",
                         status=status.HTTP_400_BAD_REQUEST,
                     )
+
+            requested_compute = serializer.validated_data.get("compute_resource")
+            if isinstance(requested_compute, dict):
+                requested_compute = requested_compute.get("id")
+            compute_error = compute_resource_error_for_user(
+                request.user, requested_compute
+            )
+            if compute_error:
+                return Response(
+                    {"compute_resource": [compute_error]},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
             try:
                 job = serializer.save()  # owner=request.user)
@@ -3605,7 +3627,7 @@ def _get_default_compute_resource(job: Job = None):
     if job is None:
         compute = ComputeResource.get_best_available()
     else:
-        compute = _get_compute_resources_based_on_rules(job).first()
+        compute = _get_compute_resources_based_on_rules(job.owner).first()
 
     if not compute:
         raise Exception(
@@ -3615,7 +3637,25 @@ def _get_default_compute_resource(job: Job = None):
     return compute
 
 
-def _get_compute_resources_based_on_rules(job: Job):
+def compute_resource_error_for_user(user, compute_resource_id) -> Optional[str]:
+    """
+    Non-superusers may only name the top-ranked ComputeResource their rules
+    allow (ie the one they'd get by default). Returns an error message, or None.
+    """
+    # ponytail: interim rule until per-group compute access, user choice of
+    # compute and health-aware automatic selection are implemented.
+    if not compute_resource_id or user.is_superuser:
+        return None
+    try:
+        allowed = _get_compute_resources_based_on_rules(user).first()
+    except Exception:
+        allowed = None
+    if allowed is None or allowed.id != compute_resource_id:
+        return f"compute_resource {compute_resource_id} is not available to this user"
+    return None
+
+
+def _get_compute_resources_based_on_rules(user):
     # TODO: This should also incorporate per-user permissions to access specific ComputeResources
     # (eg with django-guardian and/or django-rules). We should be able to do a similar email domain test
     # with django-rules (eg write a can_use_compute(user, compute_resource) rule).
@@ -3626,7 +3666,7 @@ def _get_compute_resources_based_on_rules(job: Job):
         settings, "EMAIL_DOMAIN_ALLOWED_COMPUTE", {"*": ["*"]}
     )
 
-    domain = job.owner.email.split("@")[-1]
+    domain = (user.email or "").split("@")[-1]
     names = email_domain_allowed_compute.get(domain, None)
     if names is None:
         names = email_domain_allowed_compute.get("*", [])

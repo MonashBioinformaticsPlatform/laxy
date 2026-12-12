@@ -54,6 +54,7 @@ from laxy_backend.views import (
     SampleCartCreate,
     SampleCartView,
     SendFileToDegust,
+    compute_resource_error_for_user,
 )
 from laxy_backend.serializers import ComputeResourceListSerializer
 from laxy_genomes.data.genomes import reference_genomes_for_api
@@ -1832,6 +1833,8 @@ def laxy_submit_job(
         id=compute_resource_id
     ).exists():
         errors.append(f"Unknown compute_resource_id: {compute_resource_id}")
+    elif compute_error := compute_resource_error_for_user(user, compute_resource_id):
+        errors.append(compute_error)
 
     params: dict[str, Any] = {
         "pipeline_version": pipeline_version,
@@ -2064,6 +2067,8 @@ def laxy_start_job(
         id=compute_resource_id
     ).exists():
         errors.append(f"Unknown compute_resource_id: {compute_resource_id}")
+    elif compute_error := compute_resource_error_for_user(user, compute_resource_id):
+        errors.append(compute_error)
     if dry_run:
         return {
             "dry_run": True,
