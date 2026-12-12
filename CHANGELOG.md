@@ -138,6 +138,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `file://` locations can no longer be created through the API, and are only readable below the new `FILE_LOCATION_ROOT` setting (unset by default, which disables them).
   - `laxy+sftp://` locations must be below a job directory owned by the user (or the job owner, for bulk registration) and may not contain `..`. Reads and deletes on the compute host refuse such paths too.
   - Server-side fetches of user URLs (file content proxying, filename lookups, remote browse) refuse hosts that resolve to private, loopback, link-local or other non-public addresses, including after redirects.
+- laxydl rejects archive member names (from a URL `#fragment`) that start with `-`, are absolute or contain `..`, and passes them to `tar` after `--`. Files extracted from a `#fragment` are now name-sanitised like other unpacked archives.
 
 ## [Previous Versions]
 

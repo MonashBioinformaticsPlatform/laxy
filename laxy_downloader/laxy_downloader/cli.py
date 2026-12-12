@@ -617,6 +617,8 @@ def _run_download_cli(args, rpc_secret=None):
                     # and extract all #fragment files from their archive at once. But this works for now.
                     logger.info(f"Untarring file from {cached} ({url})")
                     untar_from_url_fragment(cached, args.destination_path, url)
+                    if sanitize_names:
+                        recursively_sanitize_filenames(args.destination_path)
                 elif is_tarfile(cached) and args.unpack:
                     logger.info(f"Untarring {cached} ({url})")
                     untar(cached, args.destination_path)

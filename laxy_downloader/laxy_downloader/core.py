@@ -5,7 +5,7 @@ import ssl
 import urllib
 from contextlib import closing
 from urllib.parse import urlparse, urlsplit, urlunsplit, unquote
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import shutil
 from typing import (
     Dict,
@@ -1228,12 +1228,30 @@ def is_tarfile(fpath: str) -> bool:
     return tarfile.is_tarfile(fpath)
 
 
+def check_archive_member_names(names: List[str]) -> None:
+    """
+    Member names (eg from a URL #fragment) are user-controlled, and tar/unzip treat
+    anything starting with '-' as an option (GNU tar has options that run commands).
+
+    >>> check_archive_member_names(["reads/sample_R1.fastq.gz"])
+    >>> check_archive_member_names(["--to-command=sh"])
+    Traceback (most recent call last):
+    ...
+    ValueError: Refusing to extract unsafe archive member name: '--to-command=sh'
+    """
+    for name in names:
+        parts = PurePosixPath(name).parts
+        if not name or name.startswith("-") or name.startswith("/") or ".." in parts:
+            raise ValueError(f"Refusing to extract unsafe archive member name: {name!r}")
+
+
 def untar(cached, target_dir, extract_files: Union[List[str], None] = None):
     if extract_files is None:
         extract_files = []
+    check_archive_member_names(extract_files)
 
     if is_tarfile(cached):
-        cmd = ["tar", "xvf", cached, "-C", target_dir]
+        cmd = ["tar", "xvf", cached, "-C", target_dir, "--"]
         cmd.extend(extract_files)
         result = subprocess.run(cmd)
         result.check_returncode()
@@ -1246,6 +1264,8 @@ def untar(cached, target_dir, extract_files: Union[List[str], None] = None):
 def unzip(cached, target_dir, extract_files: Union[List[str], None] = None):
     if extract_files is None:
         extract_files = []
+    # unzip has no '--', and still parses -x / -d after the member list
+    check_archive_member_names(extract_files)
 
     if is_zipfile(cached):
         cmd = ["unzip", "-n", "-d", target_dir, cached]
