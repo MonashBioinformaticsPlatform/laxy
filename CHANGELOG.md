@@ -149,6 +149,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Share tokens (including MCP `mcpdl.*` download tokens) are read-only for Files and FileSets. Token holders can still open a job's Degust session, but not force a new one.
 - FileSets, SampleCarts and PipelineRuns are only accessible to their owner (and superusers, plus read-only share tokens for FileSets). `GET /api/v1/job/<id>/accesstoken/` is limited to the job owner.
 - Job creation, job cloning, File creation and PipelineRun creation only accept IDs of FileSets, Files, SampleCarts and PipelineRuns owned by the caller.
+- File content viewed inline (eg HTML reports) is served with `Content-Security-Policy: sandbox`, so it runs in an isolated origin without access to Laxy cookies or storage. Scripts still run, so interactive reports such as MultiQC work (except settings MultiQC saves in browser storage). PDFs are exempt because Chrome won't display them sandboxed.
+- `GET /api/v1/user/profile/` no longer returns a JWT or DRF authtoken. Use a named API key instead.
+- Cached Degust session URLs are only followed when they point at the `DEGUST_URL` host.
+- `GET /api/v1/file/<id>/` checks access before reading file content. The job, pipeline and event log list endpoints require authentication (or, for event logs, a valid share token for the job). The admin `register-job-files` task trigger is `POST` only.
 
 ## [Previous Versions]
 

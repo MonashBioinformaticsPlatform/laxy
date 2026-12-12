@@ -87,10 +87,8 @@ from laxy_backend.storage.http_remote import (
     _check_content_size_and_resolve_redirects,
 )
 from .permissions import (
-    DefaultObjectPermissions,
     HasReadonlyObjectAccessToken,
     IsOwner,
-    IsPublic,
     IsSuperuser,
     is_owner,
     HasAccessTokenForEventLogSubject,
@@ -837,6 +835,14 @@ class StreamFileMixin(JSONView):
             else:
                 # Fallback to binary stream if we can't determine the type
                 response["Content-Type"] = "application/octet-stream"
+            # User-supplied content (eg HTML reports) runs in an opaque origin, so its scripts
+            # can't use the API origin's cookies or storage. Chrome won't render a PDF under
+            # sandbox, and PDFs can't script the embedding origin anyway.
+            if content_type != "application/pdf":
+                response["Content-Security-Policy"] = (
+                    "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox "
+                    "allow-downloads allow-forms allow-modals"
+                )
 
         size = obj.metadata.get("size", None)
         if obj.file is not None and hasattr(obj.file, "size"):
@@ -1031,14 +1037,9 @@ class FileView(
             return super().get(request, uuid)
         else:
             # File view/download is the default when no Content-Type is specified
+            # Enforce ownership / access_token before touching file storage.
+            f = self.get_object()
             try:
-                try:
-                    f = File.objects.get(id=uuid)
-                except File.DoesNotExist as ex:
-                    return HttpResponse(
-                        status=status.HTTP_404_NOT_FOUND,
-                        reason="File with this ID does not exist.",
-                    )
                 if not f.location:
                     return HttpResponse(
                         status=status.HTTP_404_NOT_FOUND,
@@ -1046,9 +1047,9 @@ class FileView(
                     )
 
                 if "download" in request.query_params:
-                    return super().download(uuid, filename=filename)
+                    return super().download(f, filename=filename)
                 else:
-                    return super().view(uuid, filename=filename)
+                    return super().view(f, filename=filename)
             except (
                 ssh_exception.AuthenticationException,
                 ssh_exception.SSHException,
@@ -2509,7 +2510,8 @@ class JobListView(generics.ListAPIView):
         getattr(api_settings, "DEFAULT_RENDERER_CLASSES", tuple())
     ) + (PaginatedCSVRenderer,)
     serializer_class = JobListSerializerResponse
-    permission_classes = (IsOwner | IsSuperuser | HasReadonlyObjectAccessToken,)
+    # get_queryset scopes the list to the user's own jobs
+    permission_classes = (IsAuthenticated,)
     pagination_class = JobPagination
 
     def get_serializer_class(self):
@@ -2551,8 +2553,8 @@ class PipelineListView(generics.ListAPIView):
 
     serializer_class = PipelineSerializer
 
-    # Not working ?
-    permission_classes = (IsPublic | DefaultObjectPermissions | IsOwner,)
+    # get_queryset scopes the list to public, owned and explicitly viewable pipelines
+    permission_classes = (IsAuthenticated,)
 
     # filter_backends would in theory be a nice declarative way to handle
     # the subset of Pipelines a user sees in the list, however there doesn't
@@ -3053,7 +3055,7 @@ class JobClone(JSONView):
 
 # TODO: This should really be POST, since it has side effects,
 #       however GET is easier to trigger manually in the browser
-@api_view(["GET"])
+@api_view(["POST"])
 @renderer_classes([JSONRenderer])
 @permission_classes([IsAdminUser])
 def trigger_file_registration(request, job_id, version=None):
@@ -3149,6 +3151,13 @@ class SendFileToDegust(JSONView):
             )
 
         saved_degust_url = counts_file.metadata.get("degust_url", None)
+        # metadata is user-editable, so only redirect to a cached URL on the Degust host
+        if saved_degust_url:
+            saved = urlparse(str(saved_degust_url))
+            if saved.scheme not in ("http", "https") or (
+                saved.netloc != urlparse(degust_api_url).netloc
+            ):
+                saved_degust_url = None
         # force_new is mostly for testing, creates a new Degust session overwriting the cached URL in File metadata
         force_new = request.query_params.get("force_new", False)
         if saved_degust_url and not force_new:

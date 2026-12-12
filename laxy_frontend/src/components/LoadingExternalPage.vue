@@ -64,8 +64,9 @@ export default class LoadingExternalPage extends Vue {
 
   public async redirectToDegust(fileId: string) {
     const response = await WebAPI.sendToDegust(fileId, this.access_token);
-    if (response.data.status == 200) {
-      window.location.href = response.data.redirect;
+    const redirect = response.data.redirect;
+    if (response.data.status == 200 && /^https?:\/\//i.test(redirect)) {
+      window.location.href = redirect;
     } else {
       console.log(response);
       console.log(`Failed to send to Degust - backend error ?`);

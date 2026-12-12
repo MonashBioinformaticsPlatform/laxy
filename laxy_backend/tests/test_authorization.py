@@ -1,5 +1,6 @@
 import json
 
+from django.conf import settings
 from django.test import TestCase
 from django.urls import reverse
 from rest_framework.test import APIClient
@@ -151,7 +152,7 @@ class CrossUserAuthorizationTest(TestCase):
             name="counts.tsv",
             location="https://example.com/counts.tsv",
             fileset=self.job.output_files,
-            metadata={"degust_url": "https://degust.example.com/config.html?code=abc"},
+            metadata={"degust_url": f"{settings.DEGUST_URL}/config.html?code=abc"},
         )
         url = reverse("laxy_backend:send_to_degust", args=[counts.id]) + f"?access_token={self.token}"
         r = APIClient().post(url)

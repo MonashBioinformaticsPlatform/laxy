@@ -1,5 +1,4 @@
 import jwt, json
-from django.conf import settings
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
 from rest_framework.views import APIView
@@ -28,14 +27,13 @@ from social_django.views import _do_login as social_auth_login
 from drf_spectacular.utils import extend_schema
 
 from laxy_backend.models import UserProfile
-from laxy_backend.views import _get_or_create_drf_token
 from .serializers import (
     LoginRequestSerializer,
     SocialAuthLoginRequest,
     SocialAuthLoginResponse,
     UserProfileResponse,
 )
-from .jwt_helpers import create_jwt_user_token, get_jwt_user_header_dict
+from .jwt_helpers import get_jwt_user_header_dict
 
 import logging
 
@@ -149,10 +147,6 @@ class UserProfileView(APIView):
         -->
         """
         user = request.user
-        token = _get_or_create_drf_token(user)
-
-        jwt_token = create_jwt_user_token(user.username)[0]
-        drf_token = token.key
 
         return JsonResponse(
             {
@@ -161,15 +155,6 @@ class UserProfileView(APIView):
                 "full_name": user.get_full_name(),
                 "email": user.email,
                 "profile_pic": get_profile_pic_url(user),
-                # TODO: Determine if these tokens are used anywhere by clients (eg frontend / run_job.sh)
-                #       and if not remove them from here. Out of scope for user profile and a potential
-                #       security issue
-                "token": jwt_token,
-                "drf_authtoken": drf_token,
-                "jwt_authorization_header_prefix": settings.JWT_AUTH.get(
-                    "JWT_AUTH_HEADER_PREFIX", u"Bearer"
-                ),
-                "drf_authorization_header_prefix": "Token",
             }
         )
 

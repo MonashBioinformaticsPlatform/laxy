@@ -80,13 +80,18 @@ class HasReadonlyObjectAccessToken(permissions.BasePermission):
 
 
 class HasAccessTokenForEventLogSubject(permissions.BasePermission):
-    def has_object_permission(self, request, view, obj):
+    def has_permission(self, request, view):
+        if request.method not in SAFE_METHODS:
+            return False
         token = request.query_params.get("access_token", None)
         obj_id = request.query_params.get("object_id", None)  # the Job.id
         if token and obj_id:
             return token_is_valid(token, obj_id)
 
         return False
+
+    def has_object_permission(self, request, view, obj):
+        return self.has_permission(request, view)
 
 
 class FileSetHasAccessTokenForJob(permissions.BasePermission):
@@ -161,5 +166,5 @@ class IsOwner(permissions.BasePermission):
 
 class IsPublic(permissions.BasePermission):
     def has_object_permission(self, request, view, obj):
-        return getattr(obj, "public", False)
+        return request.method in SAFE_METHODS and getattr(obj, "public", False)
 

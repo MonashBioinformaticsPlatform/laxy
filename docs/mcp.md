@@ -24,7 +24,7 @@ claude mcp add --transport http --scope user laxy \
   https://api.laxy.io/api/v1/mcp/ \
   --header "Authorization: Bearer ${LAXY_API_TOKEN}"
 ```
-The `LAXY_API_TOKEN` should be a **named API key** created in the Laxy web UI (**API Keys** in the avatar menu). Paste it into the JSON config, or export `LAXY_API_TOKEN` in `.bashrc` / `.zshrc`. `GET /api/v1/user/profile/` still returns a 14-day JWT (`token`) and a legacy DRF authtoken (`drf_authtoken`); neither is shown on the profile page, and neither is recommended for new agent configs.
+The `LAXY_API_TOKEN` should be a **named API key** created in the Laxy web UI (**API Keys** in the avatar menu). Paste it into the JSON config, or export `LAXY_API_TOKEN` in `.bashrc` / `.zshrc`. `GET /api/v1/user/profile/` no longer returns a JWT or DRF authtoken.
 
 ## Details
 
@@ -56,8 +56,8 @@ UI share tokens and `mcpdl.*` download tokens are separate. `/job/{id}/accesstok
 | Credential | Source | Expiry | Recommended for MCP |
 |------------|--------|--------|---------------------|
 | Named API key (`laxy_…`) | Web UI **API Keys**, or `POST /api/v1/user/api-keys/` | Optional (7/30/90 days, never, or custom) | **Yes** |
-| DRF authtoken | `GET /api/v1/user/profile/` → `drf_authtoken` | None | Legacy |
-| SimpleJWT access | same profile → `token`, or `POST /api/v1/auth/jwt/get/` | 14 days | No (no MCP refresh) |
+| DRF authtoken | Django admin (existing tokens only) | None | Legacy |
+| SimpleJWT access | `POST /api/v1/auth/jwt/get/` | 14 days | No (no MCP refresh) |
 
 Clients must send:
 
