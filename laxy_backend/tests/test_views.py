@@ -7,6 +7,7 @@ import unittest.mock
 import shlex
 import os
 import random
+import time
 import codecs
 from django.utils import timezone
 
@@ -1384,6 +1385,92 @@ class FileSetTarballDownloadTest(TestCase):
         client.exec_command.assert_called_once_with(
             shlex.join(["tar", "-chzf", "-", "-C", job_dir, "output"])
         )
+
+    def _tar_command_for(self, url):
+        """Return (response, remote command, names sent on stdin) for a tarball request."""
+        client = unittest.mock.MagicMock()
+        stdin = unittest.mock.MagicMock()
+        client.exec_command.return_value = (stdin, BytesIO(b""), None)
+        with unittest.mock.patch(
+            "laxy_backend.views.get_primary_compute_location_for_files",
+            return_value=self.compute,
+        ), unittest.mock.patch.object(ComputeResource, "ssh_client", return_value=client):
+            response = self.owner_client.get(url)
+        if not client.exec_command.called:
+            return response, None, None
+        for _ in range(100):
+            if stdin.channel.shutdown_write.called:
+                break
+            time.sleep(0.01)
+        names = (
+            sorted(n.decode() for n in stdin.write.call_args[0][0].split(b"\0") if n)
+            if stdin.write.called
+            else None
+        )
+        return response, client.exec_command.call_args[0][0], names
+
+    def test_job_tarball_selected_files(self):
+        """?files= and ?path= tar only the selected input and output files of the job."""
+        made = {}
+        for fs, path, name in (
+            (self.input_fileset, "input", "x.txt"),
+            (self.output_fileset, "output", "x.txt"),
+            (self.output_fileset, "output/sub", "y.txt"),
+            (self.output_fileset, "outputs", "z.txt"),
+        ):
+            f = File(
+                location=laxy_sftp_url(self.job, path=f"{path}/{name}"),
+                owner=self.owner, path=path, name=name,
+            )
+            f.save()
+            fs.add(f)
+            made[f"{path}/{name}"] = f
+        url = reverse("laxy_backend:job_tarball_download", args=[self.job.id])
+        job_dir = job_path_on_compute(self.job, self.compute)
+        selected_cmd = shlex.join(["tar", "-chzf", "-", "-C", job_dir, "--null", "-T", "-"])
+
+        for query, expected in (
+            (f"files={made['input/x.txt'].id},{made['output/x.txt'].id}",
+             ["input/x.txt", "output/x.txt"]),
+            ("path=output", ["output/sub/y.txt", "output/x.txt"]),
+            ("path=output/sub/&path=input/x.txt", ["input/x.txt", "output/sub/y.txt"]),
+            (f"files={made['input/x.txt'].id}&path=input", ["input/x.txt"]),
+        ):
+            response, cmd, names = self._tar_command_for(f"{url}?{query}")
+            self.assertEqual(response.status_code, 200, query)
+            self.assertEqual(cmd, selected_cmd)
+            self.assertEqual(names, expected, query)
+
+        response, cmd, names = self._tar_command_for(url)
+        self.assertEqual(
+            cmd, shlex.join(["tar", "-chzf", "-", "-C", self.compute.jobs_dir, "--", self.job.id])
+        )
+        self.assertIsNone(names)
+
+        other_job = Job(owner=self.other_user, params="{}", compute_resource=self.compute)
+        other_job.save()
+        other_file = File(location=laxy_sftp_url(other_job, path="output/y.txt"),
+                          owner=self.other_user, path="output", name="y.txt")
+        other_file.save()
+        other_job.output_files.add(other_file)
+        for query, code in (
+            (f"files={made['input/x.txt'].id},{other_file.id}", 404),
+            ("path=outp", 404),
+            ("path=output/missing", 404),
+            ("path=../x", 400),
+            ("path=/etc", 400),
+            ("path=-x", 400),
+            ("path=.", 400),
+        ):
+            response, cmd, _ = self._tar_command_for(f"{url}?{query}")
+            self.assertEqual(response.status_code, code, query)
+            self.assertIsNone(cmd)
+
+        for bad_path in ("input/../..", "-x"):
+            File.objects.filter(id=made["input/x.txt"].id).update(path=bad_path)
+            response, cmd, _ = self._tar_command_for(f"{url}?files={made['input/x.txt'].id}")
+            self.assertEqual(response.status_code, 400, bad_path)
+            self.assertIsNone(cmd)
 
     def test_fileset_path_not_writable(self):
         url = reverse("laxy_backend:fileset", args=[self.input_fileset.uuid()])

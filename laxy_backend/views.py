@@ -16,6 +16,7 @@ from fnmatch import fnmatch
 import logging
 import os
 import shlex
+import threading
 import pydash
 
 from paramiko import SSHClient, ssh_exception, RSAKey, AutoAddPolicy
@@ -50,7 +51,7 @@ from django.utils.decorators import method_decorator
 from django.views.decorators.cache import cache_page
 from fs.errors import DirectoryExpected
 from io import BufferedReader, BytesIO, StringIO
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import paramiko
 from rest_framework import generics
 from rest_framework import status
@@ -64,7 +65,8 @@ from rest_framework.decorators import (
 )
 from rest_framework.filters import BaseFilterBackend
 from rest_framework_guardian.filters import ObjectPermissionsFilter
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.parsers import JSONParser, MultiPartParser
 from rest_framework.permissions import IsAdminUser, IsAuthenticated, AllowAny
@@ -258,14 +260,41 @@ class PingView(APIView):
         )
 
 
+def _is_safe_job_relpath(path: str) -> bool:
+    """A path relative to a job directory that can't leave it or be read as a tar option."""
+    pp = PurePosixPath(path)
+    return (
+        str(pp) != "."
+        and not path.startswith("-")
+        and not pp.is_absolute()
+        and ".." not in pp.parts
+    )
+
+
 class JobDirectTarDownload(JSONView):
     lookup_url_kwarg = "job_id"
     queryset = Job.objects.all()
     permission_classes = (IsOwner | IsSuperuser | HasReadonlyObjectAccessToken,)
 
+    @extend_schema(
+        parameters=[
+            OpenApiParameter(
+                "files", str, description="Comma-separated IDs of job files to include."
+            ),
+            OpenApiParameter(
+                "path",
+                str,
+                many=True,
+                description="A file or directory path relative to the job directory "
+                "(eg `output/results`). Repeat to include several.",
+            ),
+        ],
+        responses={(200, "application/gzip"): OpenApiTypes.BINARY},
+    )
     def get(self, request, job_id, version=None):
         """
-        Download a tar.gz of every file in the job.
+        Download a tar.gz of every file in the job, or only the files selected by
+        `?files=<file_id>,<file_id>` and/or `?path=<file or directory>&path=...`.
 
         Supports `?access_token=` query parameter for obfuscated public link sharing.
         """
@@ -273,26 +302,76 @@ class JobDirectTarDownload(JSONView):
         # must get object this way to correctly enforce permission_classes !
         job = self.get_object()
 
+        file_ids = {i for i in request.query_params.get("files", "").split(",") if i}
+        paths = [p for p in request.query_params.getlist("path") if p]
+        files = job.get_files()
+        members: List[str] = []
+        if file_ids or paths:
+            if file_ids and files.filter(id__in=file_ids).count() != len(file_ids):
+                return HttpResponse(
+                    status=status.HTTP_404_NOT_FOUND,
+                    reason="Some of the requested files are not part of this job.",
+                )
+            selected = Q(id__in=file_ids)
+            for path in paths:
+                if not _is_safe_job_relpath(path):
+                    return HttpResponse(
+                        status=status.HTTP_400_BAD_REQUEST, reason="Invalid path."
+                    )
+                pp = PurePosixPath(path)
+                # The file itself, or everything below it if it's a directory
+                at_path = (
+                    Q(path=str(pp.parent), name=pp.name)
+                    | Q(path=str(pp))
+                    | Q(path__startswith=f"{pp}/")
+                )
+                if not files.filter(at_path).exists():
+                    return HttpResponse(
+                        status=status.HTTP_404_NOT_FOUND,
+                        reason=f"No job files at path: {path}",
+                    )
+                selected |= at_path
+            files = files.filter(selected)
+            members = sorted({f.full_path for f in files})
+            # File.path is user-editable, so check what was stored as well
+            if not all(_is_safe_job_relpath(m) for m in members):
+                return HttpResponse(
+                    status=status.HTTP_400_BAD_REQUEST,
+                    reason="Invalid file path.",
+                )
+
         # NOTE: The download method used here will only
         # work on a job stored in a single SSH-accessible location, not one with
         # archived files spread across object store etc. The MyTardis-style tarball
         # download, using django-storages, would be required to do tarball downloads
         # in that case.
 
-        stored_at = get_primary_compute_location_for_files(job.get_files())
+        stored_at = get_primary_compute_location_for_files(files)
         if stored_at is None:
             return HttpResponse(
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
                 reason=f"Files are currently unavailable for tarball download, try again later.",
             )
 
-        job_path = job_path_on_compute(job, stored_at)
-
         client = stored_at.ssh_client()
-        stdin, stdout, stderr = client.exec_command(
-            # eg, tar -chzf - --directory "/scratch/jobs" "12345abcdefghjobid"
-            shlex.join(["tar", "-chzf", "-", "--directory", stored_at.jobs_dir, job.id])
-        )
+        if not members:
+            stdin, stdout, stderr = client.exec_command(
+                shlex.join(["tar", "-chzf", "-", "-C", stored_at.jobs_dir, "--", job.id])
+            )
+        else:
+            # The selection goes to tar on stdin, since a command line is limited to
+            # 128 KB. It's written from a thread so tar's output can be streamed
+            # back while the list is still being sent.
+            job_path = job_path_on_compute(job, stored_at)
+            stdin, stdout, stderr = client.exec_command(
+                shlex.join(["tar", "-chzf", "-", "-C", job_path, "--null", "-T", "-"])
+            )
+
+            def _send_names():
+                stdin.write(b"\0".join(m.encode() for m in members) + b"\0")
+                stdin.channel.shutdown_write()
+
+            threading.Thread(target=_send_names, daemon=True).start()
 
         if request.path.endswith(".tar.gz"):
             output_fn = f"{job.id}.tar.gz"
