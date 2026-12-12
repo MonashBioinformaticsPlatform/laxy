@@ -258,7 +258,8 @@
               <md-layout id="input-files-panel">
                 <nested-file-list v-if="job && inputFilesetTree.children.length" id="input-files-card" class="fill-width"
                   ref="input" title="Input files" root-path-name="input" :fileTree="inputFilesetTree" :job-id="jobId"
-                  :hide-search="false" @refresh-error="showErrorDialog"></nested-file-list>
+                  :hide-search="false" :selectable-types="['file', 'directory']" show-selection-toolbar
+                  @refresh-error="showErrorDialog"></nested-file-list>
                 <md-layout v-else-if="!refreshing" md-align="center">No files.</md-layout>
               </md-layout>
             </md-layout>
@@ -287,6 +288,7 @@
                 <nested-file-list v-if="job && outputFilesetTree.children.length" id="output-files-card"
                   class="fill-width" ref="output" title="Output files" root-path-name="output"
                   :fileTree="outputFilesetTree" :job-id="jobId" :hide-search="false"
+                  :selectable-types="['file', 'directory']" show-selection-toolbar
                   @refresh-error="showErrorDialog"></nested-file-list>
                 <md-layout v-else-if="!refreshing" md-align="center">No files.</md-layout>
               </md-layout>

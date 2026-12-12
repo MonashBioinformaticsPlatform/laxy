@@ -342,13 +342,24 @@ export class WebAPI {
         return `${this.baseUrl}/api/v1/job/${job_id}/files/${filepath}?download`;
     }
 
+    // selection limits the tarball to these file IDs and/or file or directory paths
+    // (relative to the job directory, eg output/results)
     public static downloadJobTarballUrl(job_id: string,
-        access_token?: string) {
-        let url = `${this.baseUrl}/api/v1/job/${job_id}.tar.gz`;
+        access_token?: string,
+        selection?: { files?: string[], paths?: string[] }) {
+        const params = new URLSearchParams();
         if (access_token) {
-            url = `${url}?access_token=${access_token}`;
+            params.set('access_token', access_token);
         }
-        return url;
+        if (selection && selection.files && selection.files.length) {
+            params.set('files', selection.files.join(','));
+        }
+        for (const path of (selection && selection.paths) || []) {
+            params.append('path', path);
+        }
+        const query = params.toString();
+        const url = `${this.baseUrl}/api/v1/job/${job_id}.tar.gz`;
+        return query ? `${url}?${query}` : url;
     }
 
     public static downloadJobInputTarballUrl(job_id: string,

@@ -26,6 +26,10 @@
             </div>
           </slot>
         </md-toolbar>
+        <transition name="fade">
+          <file-selection-toolbar v-if="showSelectionToolbar && selectedItems.length" :count="selectedItems.length"
+            @download="downloadSelected" @clear="clearSelection"></file-selection-toolbar>
+        </transition>
         <md-table ref="file-table" @select="onSelect">
           <md-table-header>
             <md-table-row>
@@ -72,8 +76,8 @@
                 </md-button>
               </md-table-cell>
             </md-table-row>
-            <md-table-row v-for="node in currentLevelNodes" :md-item="node.obj" :key="node.id"
-              :md-selection="node.obj && selectableTypes.includes(node.meta.type) && !shouldDisableCheckbox(node.obj)"
+            <md-table-row v-for="node in currentLevelNodes" :md-item="node.obj || node" :key="node.id"
+              :md-selection="isRowSelectable(node)"
               @selected="onSelectedRow(node.obj)" @deselected="onDeselectedRow(node.obj)">
               <template v-if="node.meta.type === 'file'">
                 <!-- when in cart, insert a disabled checkbox
@@ -140,13 +144,17 @@
                 <md-table-cell v-else></md-table-cell>
               </template>
               <template v-else-if="node.meta.type === 'directory'">
-                <!-- it's a directory, not a file -->
-                <md-table-cell class="md-table-selection"
+                <!-- it's a directory, not a file. When selectable, md-table-row adds the
+                     checkbox cell, so the folder icon moves next to the name. -->
+                <md-table-cell v-if="!isRowSelectable(node)" class="md-table-selection"
                   @click.native="getProp(node.meta, 'onclick', enterDirectory)(node)">
                   <md-icon>folder</md-icon>
                 </md-table-cell>
                 <md-table-cell @click.native="getProp(node.meta, 'onclick', enterDirectory)(node)">
-                  <div class="no-line-break">{{ node.name | magic_truncate }}</div>
+                  <div class="no-line-break">
+                    <md-icon v-if="isRowSelectable(node)">folder</md-icon>
+                    {{ node.name | magic_truncate }}
+                  </div>
                 </md-table-cell>
                 <md-table-cell md-numeric @click.native="getProp(node.meta, 'onclick', enterDirectory)(node)">
                   <md-button class="md-icon-button push-right" :disabled="true">
@@ -218,8 +226,10 @@ import {
 import { DummyFileSet as _dummyFileSet } from "../test-data";
 import { Snackbar } from "../snackbar";
 import { ViewMethod } from "../types";
+import FileSelectionToolbar from "./FileSelectionToolbar.vue";
 
 @Component({
+  components: { FileSelectionToolbar },
   filters: {},
 })
 export default class NestedFileList extends Vue {
@@ -285,6 +295,13 @@ export default class NestedFileList extends Vue {
   @Prop({ default: "Search", type: String })
   public searchBoxPlaceholder: string;
 
+  // Shows a toolbar of actions (eg tarball download) for the selected files and directories
+  @Prop({ default: false, type: Boolean })
+  public showSelectionToolbar: boolean;
+
+  // Selected LaxyFiles (files) and TreeNodes (directories)
+  public selectedItems: Array<LaxyFile | TreeNode<LaxyFile>> = [];
+
   public searchQuery: string = "";
   public searching: boolean = false;
 
@@ -300,6 +317,65 @@ export default class NestedFileList extends Vue {
   @Watch("fileTree")
   initCurrentLevel(new_val: TreeNode<LaxyFile>, old_value: TreeNode<LaxyFile>) {
     this.currentLevel = this.fileTree;
+  }
+
+  // md-table drops the selection of rows that are no longer shown, without emitting @select
+  @Watch("currentLevel")
+  @Watch("searchQuery")
+  onShownRowsChanged() {
+    this.$nextTick(() => this.syncSelection());
+  }
+
+  syncSelection() {
+    const table = this.$refs["file-table"] as MdTable | undefined;
+    // rows without a selectable item (eg '..') add undefined to md-table's data
+    this.selectedItems = table ? filter(table.selectedRows, (item) => item != null) : [];
+  }
+
+  clearSelection() {
+    const table = this.$refs["file-table"] as MdTable | undefined;
+    if (table) {
+      table.$children.forEach((row: any) => (row.checkbox = false));
+      table.setMultipleRowSelection(false);
+      table.emitSelection();
+    }
+    this.syncSelection();
+  }
+
+  isRowSelectable(node: TreeNode<LaxyFile>): boolean {
+    if (!this.selectableTypes.includes(node.meta.type)) return false;
+    if (node.meta.type === "directory") return true;
+    return node.obj != null && !this.shouldDisableCheckbox(node.obj);
+  }
+
+  // Path relative to the job directory, eg output/sub/dir (the tree root is rootPathName)
+  jobRelativePath(node: TreeNode<LaxyFile>): string {
+    const parts: string[] = [];
+    for (let n: TreeNode<LaxyFile> | null = node; n && n.parent; n = n.parent) {
+      parts.unshift(n.name);
+    }
+    return [this.rootPathName, ...parts].filter((p) => p).join("/");
+  }
+
+  downloadSelected() {
+    if (!this.jobId) return;
+    const files: string[] = [];
+    const paths: string[] = [];
+    for (const item of this.selectedItems) {
+      if ("children" in item) {
+        paths.push(this.jobRelativePath(item));
+      } else if (!item.deleted) {
+        files.push(item.id);
+      }
+    }
+    if (!files.length && !paths.length) return;
+    if (files.length === 1 && !paths.length) {
+      const file = this.selectedItems.find((i) => !("children" in i) && i.id === files[0]) as LaxyFile;
+      downloadFile(file, null, this.jobId);
+      return;
+    }
+    const access_token = this.$store.getters.jobAccessToken(this.jobId);
+    window.open(WebAPI.downloadJobTarballUrl(this.jobId, access_token, { files, paths }));
   }
 
   public currentLevel: TreeNode<LaxyFile> | null = null;
@@ -396,6 +472,7 @@ export default class NestedFileList extends Vue {
   }
 
   onSelect(rows: any) {
+    this.syncSelection();
     this.$emit("select", rows);
     // console.dir(rows);
   }
@@ -414,10 +491,12 @@ export default class NestedFileList extends Vue {
 
     // we need to re-emit the md-table @select event since we've auto-selected rows
     // (MdTable.setRowSelection doesn't do this itself)
+    this.syncSelection();
     this.$emit("select", table.selectedRows);
   }
 
-  onSelectedRow(file: LaxyFile) {
+  onSelectedRow(file: LaxyFile | null) {
+    if (!file) return;  // a directory
     if (this.singleSelect && this.currentLevelFiles != null) {
       this._setRowsCheckboxState(this.currentLevelFiles as LaxyFile[], false);
       this._setRowsCheckboxState([file], true);
@@ -434,7 +513,8 @@ export default class NestedFileList extends Vue {
     this.$emit("selected", file);
   }
 
-  onDeselectedRow(file: LaxyFile) {
+  onDeselectedRow(file: LaxyFile | null) {
+    if (!file) return;  // a directory
     if (this.autoSelectPair && this.files && file) {
       const pair = findPair(file, this.files);
       if (pair != null) {

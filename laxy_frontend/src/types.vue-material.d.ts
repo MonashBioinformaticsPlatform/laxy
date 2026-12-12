@@ -29,6 +29,8 @@ declare interface MdTable extends Element {
 
     // methods
     setRowSelection(selected: boolean, row: any): void;
+    setMultipleRowSelection(selected: boolean): void;
+    emitSelection(): void;
 }
 
 // declare module 'vue2-collapse' {
