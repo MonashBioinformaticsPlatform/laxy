@@ -140,6 +140,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Server-side fetches of user URLs (file content proxying, filename lookups, remote browse) refuse hosts that resolve to private, loopback, link-local or other non-public addresses, including after redirects.
 - laxydl rejects archive member names (from a URL `#fragment`) that start with `-`, are absolute or contain `..`, and passes them to `tar` after `--`. Files extracted from a `#fragment` are now name-sanitised like other unpacked archives.
 - FileSet tarball downloads archive the input or output directory of the FileSet's job, and `FileSet.path` is read-only in the API. Tarball commands sent to compute hosts are shell-quoted.
+- `GET /api/v1/accesstokens/` lists only the caller's own share tokens (superusers still see all). `PUT /api/v1/job/<id>/accesstoken/` only accepts `expiry_time`, so an existing token can't be pointed at a different object.
 
 ## [Previous Versions]
 

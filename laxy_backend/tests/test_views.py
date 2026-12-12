@@ -1070,6 +1070,38 @@ class JobAccessTokenViewTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("token", response.data)
 
+    def test_update_cannot_retarget_token(self):
+        """object_id / content_type in a PUT are ignored for an existing token."""
+        url = reverse("laxy_backend:job_accesstoken", args=[self.user_job.id])
+        self.user_client.put(url, data=json.dumps({"expiry_time": None}),
+                             content_type="application/json", secure=True)
+        response = self.user_client.put(
+            url,
+            data=json.dumps({"expiry_time": None, "object_id": self.admin_job.id, "content_type": "job"}),
+            content_type="application/json",
+            secure=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data.get("object_id"), self.user_job.id)
+        self.assertFalse(AccessToken.objects.filter(object_id=self.admin_job.id).exists())
+
+    def test_token_list_only_shows_own_tokens(self):
+        for client, job in ((self.user_client, self.user_job), (self.admin_client, self.admin_job)):
+            client.put(reverse("laxy_backend:job_accesstoken", args=[job.id]),
+                       data=json.dumps({"expiry_time": None}),
+                       content_type="application/json", secure=True)
+        url = reverse("laxy_backend:list_accesstokens")
+
+        response = self.other_user_client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["count"], 0)
+
+        response = self.user_client.get(url)
+        self.assertEqual([t["object_id"] for t in response.data["results"]], [self.user_job.id])
+
+        response = self.admin_client.get(url)
+        self.assertEqual(response.data["count"], 2)
+
 
 class AccessTokenUsageTest(TestCase):
     def setUp(self):

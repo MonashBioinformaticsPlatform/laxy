@@ -2667,7 +2667,9 @@ class AccessTokenListView(generics.ListAPIView):
     def get_queryset(self):
         qs = self.queryset
         active = self.request.query_params.get("active", None)
-        # qs = qs.filter(created_by=self.request.user)  # handled by permission_classes
+        # IsOwner is an object permission, which DRF doesn't apply to list views
+        if not self.request.user.is_superuser:
+            qs = qs.filter(created_by=self.request.user)
         if active:
             qs = qs.filter(Q(expiry_time__gt=timezone.now()) | Q(expiry_time=None))
 
@@ -2835,13 +2837,14 @@ class JobAccessTokenView(JSONView, GetMixin):
             return Response(status=status.HTTP_403_FORBIDDEN)
 
         obj = self.get_queryset().first()
+        # Only expiry_time comes from the request, so a token can't be retargeted
+        data = {k: request.data[k] for k in ("expiry_time",) if k in request.data}
 
         if obj:
             serializer = self.get_request_serializer(
-                obj, data=request.data, context={"request": request}
+                obj, data=data, context={"request": request}
             )
         else:
-            data = dict(request.data)
             data.update(object_id=job_id, content_type="job")
             serializer = self.get_request_serializer(
                 data=data, context={"request": request}
