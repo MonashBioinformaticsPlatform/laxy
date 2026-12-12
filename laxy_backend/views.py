@@ -15,6 +15,7 @@ from django.shortcuts import redirect
 from fnmatch import fnmatch
 import logging
 import os
+import shlex
 import pydash
 
 from paramiko import SSHClient, ssh_exception, RSAKey, AutoAddPolicy
@@ -290,7 +291,7 @@ class JobDirectTarDownload(JSONView):
         client = stored_at.ssh_client()
         stdin, stdout, stderr = client.exec_command(
             # eg, tar -chzf - --directory "/scratch/jobs" "12345abcdefghjobid"
-            f'tar -chzf - --directory "{stored_at.jobs_dir}" "{job.id}"'
+            shlex.join(["tar", "-chzf", "-", "--directory", stored_at.jobs_dir, job.id])
         )
 
         if request.path.endswith(".tar.gz"):
@@ -326,7 +327,7 @@ class JobInputTarDownload(JSONView):
 
         client = stored_at.ssh_client()
         stdin, stdout, stderr = client.exec_command(
-            f'tar -chzf - --directory "{stored_at.jobs_dir}" -C "{job_path}" "input"'
+            shlex.join(["tar", "-chzf", "-", "-C", job_path, "input"])
         )
 
         output_fn = f"{job.id}_input.tar.gz"
@@ -359,7 +360,7 @@ class JobOutputTarDownload(JSONView):
 
         client = stored_at.ssh_client()
         stdin, stdout, stderr = client.exec_command(
-            f'tar -chzf - --directory "{stored_at.jobs_dir}" -C "{job_path}" "output"'
+            shlex.join(["tar", "-chzf", "-", "-C", job_path, "output"])
         )
 
         output_fn = f"{job.id}_output.tar.gz"
@@ -387,21 +388,21 @@ class FileSetTarDownload(JSONView):
                 reason="Files are currently unavailable for tarball download, try again later.",
             )
 
-        fileset_path = fileset.path or ""
+        # The directory comes from the job that owns the FileSet, never from the
+        # user-editable FileSet.path.
+        job = fileset.job
+        if job is None:
+            return HttpResponse(
+                status=status.HTTP_404_NOT_FOUND,
+                reason="FileSet is not a job input or output.",
+            )
+        subdir = "input" if job.input_files_id == fileset.id else "output"
 
         client = stored_at.ssh_client()
-        if fileset_path:
-            stdin, stdout, stderr = client.exec_command(
-                f'tar -chzf - --directory "{stored_at.jobs_dir}" -C "{fileset_path}" "."'
-            )
-            output_fn = f"{fileset.id}.tar.gz"
-        else:
-            stdin, stdout, stderr = client.exec_command(
-                f'tar -chzf - --directory "{stored_at.base}" "."'
-            )
-            output_fn = f"{fileset.id}.tar.gz"
-
-        return FileResponse(stdout, filename=output_fn, as_attachment=True)
+        stdin, stdout, stderr = client.exec_command(
+            shlex.join(["tar", "-chzf", "-", "-C", job_path_on_compute(job, stored_at), subdir])
+        )
+        return FileResponse(stdout, filename=f"{fileset.id}.tar.gz", as_attachment=True)
 
 
 class QueryParamFilterBackend(BaseFilterBackend):

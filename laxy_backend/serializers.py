@@ -321,8 +321,10 @@ class FileSetSerializer(BaseModelSerializer):
             "owner",
             "files",
         )
+        # path is set by job file indexing; it isn't a user setting
         read_only_fields = (
             "id",
+            "path",
             "owner",
         )
         depth = 0

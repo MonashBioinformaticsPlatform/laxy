@@ -3,6 +3,8 @@ from collections import OrderedDict
 from datetime import timedelta
 from io import BytesIO, StringIO
 import unittest
+import unittest.mock
+import shlex
 import os
 import random
 import codecs
@@ -24,7 +26,7 @@ from rest_framework.test import APIClient, RequestsClient
 from laxy_backend import util
 from ..util import ordereddicts_to_dicts, laxy_sftp_url
 from ..util import reverse_querystring
-from ..models import Job, File, FileSet, SampleCart, ComputeResource, AccessToken
+from ..models import Job, File, FileSet, SampleCart, ComputeResource, AccessToken, job_path_on_compute
 from ..jwt_helpers import (
     get_jwt_user_header_dict,
     make_jwt_header_dict,
@@ -1331,6 +1333,31 @@ class FileSetTarballDownloadTest(TestCase):
             "laxy_backend:fileset_tarball_download", args=[self.input_fileset.uuid()]
         )
         self.assertIn("/download/", url)
+
+    def test_fileset_tarball_ignores_fileset_path(self):
+        """The tarball command is built from the job directory, never FileSet.path."""
+        FileSet.objects.filter(id=self.output_fileset.id).update(path='x" ; id ; "')
+        client = unittest.mock.MagicMock()
+        client.exec_command.return_value = (None, BytesIO(b""), None)
+        url = reverse(
+            "laxy_backend:fileset_tarball_download", args=[self.output_fileset.uuid()]
+        )
+        with unittest.mock.patch(
+            "laxy_backend.views.get_primary_compute_location_for_files",
+            return_value=self.compute,
+        ), unittest.mock.patch.object(ComputeResource, "ssh_client", return_value=client):
+            response = self.owner_client.get(url)
+        self.assertEqual(response.status_code, 200)
+        job_dir = job_path_on_compute(self.job, self.compute)
+        client.exec_command.assert_called_once_with(
+            shlex.join(["tar", "-chzf", "-", "-C", job_dir, "output"])
+        )
+
+    def test_fileset_path_not_writable(self):
+        url = reverse("laxy_backend:fileset", args=[self.input_fileset.uuid()])
+        self.owner_client.patch(url, {"path": "/"}, format="json")
+        self.input_fileset.refresh_from_db()
+        self.assertNotEqual(self.input_fileset.path, "/")
 
 
 class JobInputOutputTarballAccessTokenTest(TestCase):

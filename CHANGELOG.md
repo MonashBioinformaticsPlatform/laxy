@@ -139,6 +139,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `laxy+sftp://` locations must be below a job directory owned by the user (or the job owner, for bulk registration) and may not contain `..`. Reads and deletes on the compute host refuse such paths too.
   - Server-side fetches of user URLs (file content proxying, filename lookups, remote browse) refuse hosts that resolve to private, loopback, link-local or other non-public addresses, including after redirects.
 - laxydl rejects archive member names (from a URL `#fragment`) that start with `-`, are absolute or contain `..`, and passes them to `tar` after `--`. Files extracted from a `#fragment` are now name-sanitised like other unpacked archives.
+- FileSet tarball downloads archive the input or output directory of the FileSet's job, and `FileSet.path` is read-only in the API. Tarball commands sent to compute hosts are shell-quoted.
 
 ## [Previous Versions]
 
