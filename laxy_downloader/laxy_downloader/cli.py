@@ -330,6 +330,12 @@ def _run_download_cli(args, rpc_secret=None):
                     url_filenames[url] = filename
 
                 filepath = os.path.join(args.destination_path, filename)
+                if os.path.dirname(os.path.abspath(filepath)) != os.path.abspath(
+                    args.destination_path
+                ):
+                    raise ValueError(
+                        f"Refusing to write {filename!r} outside {args.destination_path}"
+                    )
                 cached = get_url_cached_path(url, args.cache_path)
                 content_length = None
                 try:

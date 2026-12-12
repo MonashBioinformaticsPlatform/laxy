@@ -1050,9 +1050,7 @@ def get_urls_from_pipeline_config(
 
     if files:
         for f in files:
-            fname = f.get("sanitized_filename", None)
-            if fname is None:
-                fname = sanitize_filename(f["name"])
+            fname = sanitize_filename(f.get("sanitized_filename") or f["name"])
 
             if required_type_tags is None:
                 url_filename_mapping[f["location"]] = fname
@@ -1113,7 +1111,8 @@ def sanitize_filename(
     # keep only valid chars
     cleaned_filename = "".join(c for c in cleaned_filename if c in valid_filename_chars)
 
-    return cleaned_filename[:max_length]
+    # A leading '-' reads as a command option, and '', '.' and '..' aren't usable filenames.
+    return cleaned_filename[:max_length].lstrip("-.") or "unnamed"
 
 
 #

@@ -62,6 +62,7 @@ from rest_framework.authtoken.models import Token
 from storages.backends.sftpstorage import SFTPStorage, SFTPStorageFile
 
 from .tasks import orchestration
+from laxy_genomes.data.genomes import REFERENCE_GENOMES
 from .util import (
     unique,
     has_method,
@@ -69,6 +70,7 @@ from .util import (
     find_filename_and_size_from_url,
     laxy_sftp_url,
     generate_cluster_stack_name,
+    sanitize_filename,
 )
 
 import logging
@@ -667,9 +669,26 @@ class Job(Expires, Timestamped, UUIDModel):
                     "pipeline_version": {
                         "type": "string",
                         "description": "The version of the pipeline.",
-                        # Allow dots and hyphens for version strings.
-                        "pattern": "^[a-zA-Z0-9_.-]+$"
-                    }
+                        # Allow dots and hyphens for version strings, but not '.' or '..'
+                        # since this becomes a path component.
+                        "pattern": "^(?!\\.\\.?$)[a-zA-Z0-9_.-]+$"
+                    },
+                    # These end up in job scripts, so only allow shell-inert characters.
+                    "pipeline_aligner": {
+                        "type": ["string", "null"],
+                        "pattern": "^[a-zA-Z0-9_-]*$"
+                    },
+                    # Must also be a key of REFERENCE_GENOMES (checked in sanitize_job_params).
+                    "genome": {"type": ["string", "null"]},
+                    "fetch_files": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {"name": {"type": ["string", "null"]}},
+                        },
+                    },
+                    "nf-core-rnaseq": {"$ref": "#/$defs/nfcore_rnaseq_params"},
+                    "nf-core-rnaseq-brbseq": {"$ref": "#/$defs/nfcore_rnaseq_params"},
                 },
                 "additionalProperties": True
             },
@@ -679,7 +698,22 @@ class Job(Expires, Timestamped, UUIDModel):
             }
         },
         "required": [],
-        "additionalProperties": True
+        "additionalProperties": True,
+        "$defs": {
+            "non_negative_int": {
+                "anyOf": [
+                    {"type": "integer", "minimum": 0},
+                    {"type": "string", "pattern": "^[0-9]+$"},
+                ]
+            },
+            "nfcore_rnaseq_params": {
+                "type": "object",
+                "properties": {
+                    "min_mapped_reads": {"$ref": "#/$defs/non_negative_int"},
+                    "min_trimmed_reads": {"$ref": "#/$defs/non_negative_int"},
+                },
+            },
+        },
     }
 
     class ExtraMeta:
@@ -1041,6 +1075,20 @@ def sanitize_job_params(sender, instance: Job, raw, using, update_fields, **kwar
             raise DjangoValidationError(
                 {'params': f"Job.params failed validation: {e.message}"}
             ) from e
+
+        inner = params.get("params") or {}
+        genome = inner.get("genome")
+        if genome and genome not in REFERENCE_GENOMES:
+            raise DjangoValidationError({"params": f"Unknown reference genome: {genome!r}"})
+
+        # Job scripts and laxydl use sanitized_filename to build paths and command lines,
+        # so it is always derived here and never taken from the client.
+        for f in inner.get("fetch_files") or []:
+            if f.get("name"):
+                f["sanitized_filename"] = sanitize_filename(f["name"])
+            else:
+                f.pop("sanitized_filename", None)
+        instance.params = params
 
 
 @receiver(post_save, sender=Job)

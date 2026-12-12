@@ -118,7 +118,8 @@ def sanitize_filename(
     # keep only valid chars
     cleaned_filename = "".join(c for c in cleaned_filename if c in valid_filename_chars)
 
-    return cleaned_filename[:max_length]
+    # A leading '-' reads as a command option, and '', '.' and '..' aren't usable filenames.
+    return cleaned_filename[:max_length].lstrip("-.") or "unnamed"
 
 
 # NOTE: This is duplicated code from laxy_backend/util.py since we'd like this script

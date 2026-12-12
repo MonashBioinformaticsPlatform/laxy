@@ -315,7 +315,9 @@ def start_job(self, task_data=None, **kwargs):
 
     pipeline_name = job.params.get("pipeline")
     pipeline_version = job.params.get("params", {}).get("pipeline_version", "default")
-    job_script_template_vars = dict(environment)
+    # template_vars are user-derived (validated) values that are rendered into job scripts
+    # but deliberately not passed to shell_env below.
+    job_script_template_vars = {**environment, **task_data.get("template_vars", {})}
 
     def template_filelike(fpath):
         rendered_string = render_to_string(fpath, context=job_script_template_vars)

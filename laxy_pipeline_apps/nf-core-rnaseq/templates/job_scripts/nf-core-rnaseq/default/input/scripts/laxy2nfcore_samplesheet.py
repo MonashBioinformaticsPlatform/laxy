@@ -118,7 +118,8 @@ def sanitize_filename(
     # keep only valid chars
     cleaned_filename = "".join(c for c in cleaned_filename if c in valid_filename_chars)
 
-    return cleaned_filename[:max_length]
+    # A leading '-' reads as a command option, and '', '.' and '..' aren't usable filenames.
+    return cleaned_filename[:max_length].lstrip("-.") or "unnamed"
 
 
 # NOTE: This is duplicated code from laxy_backend/util.py since e'd like this script
@@ -278,7 +279,7 @@ if is_archive:
     outlines.extend(sheetlines)
 else:
     for sample in jblob["sample_cart"].get("samples", []):
-        name = sample["name"]
+        name = sanitize_filename(sample.get("sanitized_name") or sample["name"])
         for f in sample["files"]:
             r1_fn = f.get("R1", {}).get("sanitized_filename", "")
             r2_fn = f.get("R2", {}).get("sanitized_filename", "")

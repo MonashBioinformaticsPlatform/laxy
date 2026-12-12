@@ -3,7 +3,6 @@ from collections import OrderedDict
 
 import json
 import mimetypes
-import shlex
 
 import backoff
 from django.utils.decorators import method_decorator
@@ -39,6 +38,7 @@ from celery import shared_task
 from celery.result import AsyncResult
 from datetime import datetime
 from django.conf import settings
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.contrib.admin.views.decorators import user_passes_test
 from django.db import transaction
 from django.http import HttpResponse, StreamingHttpResponse, JsonResponse, FileResponse
@@ -187,7 +187,6 @@ from .view_mixins import (
 # from .models import User
 from django.contrib.auth import get_user_model
 
-from laxy_genomes.data.genomes import REFERENCE_GENOMES
 from contextlib import closing
 
 User = get_user_model()
@@ -2164,9 +2163,7 @@ class JobCreate(JSONView):
 
         if request.data.get("params"):
             _params = json.loads(request.data["params"])
-            #
-            # TODO: Also add sanitize_filename to every file in the _params["fetch_files"] list
-            #
+            # fetch_files[].sanitized_filename is set by the Job pre_save hook (sanitize_job_params)
 
             if _params.get("sample_cart", None) is not None:
                 _params["sample_cart"] = add_sanitized_names_to_samplecart_json(
@@ -2187,7 +2184,10 @@ class JobCreate(JSONView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
-            job = serializer.save()  # owner=request.user)
+            try:
+                job = serializer.save()  # owner=request.user)
+            except DjangoValidationError as e:
+                return Response(e.message_dict, status=status.HTTP_400_BAD_REQUEST)
 
             # We associate the previously created SampleCart with our new Job object
             # (SampleCarts effectively should be readonly once associated with a Job).
@@ -2310,28 +2310,12 @@ class JobCreate(JSONView):
         # TODO: Maybe use the mappings in templates/genomes.json
         #       Maybe do all genome_id to path resolution in run_job.sh
         # reference_genome_id = "Saccharomyces_cerevisiae/Ensembl/R64-1-1"
+
+        # genome, pipeline_version and pipeline_aligner are validated by the Job pre_save
+        # hook (sanitize_job_params) and only go into rendered templates, never shell_env.
         reference_genome_id = job.params.get("params").get("genome", None)
-
-        # TODO: Validate that pipeline_version and pipeline_aligner are
-        #       one of the valid values, as per reference_genome_id
-        #       We really need a consistent way / pattern to do this server-side 'form validation'
-        #       maybe with a DRF Serializer.
-        #       (probably the frontend should request valid values from the backend to populate forms,
-        #        and then use the same data to validate serverside, as per REFERENCE_GENOMES)
-        default_pipeline_version = "default"  # "1.5.4"  # '1.5.1+c53adf6'  # '1.5.1'
-        pipeline_version = job.params.get("params").get(
-            "pipeline_version", default_pipeline_version
-        )
+        pipeline_version = job.params.get("params").get("pipeline_version", "default")
         pipeline_aligner = job.params.get("params").get("pipeline_aligner", "star")
-
-        # TODO: This ID check should probably move into the PipelineRun
-        #       params serializer.
-        reference_genome_fasta_url = pydash.get(
-            job.params, "params.user_genome.fasta_url", None
-        )
-        reference_genome_annotation_url = pydash.get(
-            job.params, "params.user_genome.annotation_url", None
-        )
 
         # TODO: nf-core /rnaseq specific - this should go into a pipeline specific validation hook in the
         #       nf-core-rnaseq app that gets called based on the pipeline being started
@@ -2340,30 +2324,9 @@ class JobCreate(JSONView):
             job.params["min_mapped_reads"] = int(_min_mapped_reads)
             job.save()
 
-        if (
-            (
-                reference_genome_id
-                or (reference_genome_fasta_url and reference_genome_annotation_url)
-            )
-            and reference_genome_id not in REFERENCE_GENOMES
-            and not reference_genome_fasta_url
-            and not reference_genome_annotation_url
-            # TODO: Check URLS are valid with http/https/ftp scheme
-        ):
-            job.status = Job.STATUS_FAILED
-            job.save()
-            # job.delete()
-            return HttpResponse(
-                reason="Unknown reference genome",
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
         slurm_config = job.compute_resource.extra.get("slurm", {})
         # slurm_account = slurm_config.get("account", None)
         slurm_extra_args = slurm_config.get("extra_args", None)
-
-        # shlex.quote turns None into "''", so we do this
-        shell_quote = lambda s: "" if s is None else shlex.quote(s)
 
         environment = dict(
             DEBUG=sh_bool(getattr(settings, "DEBUG", False)),
@@ -2374,9 +2337,6 @@ class JobCreate(JSONView):
             JOB_EVENT_URL=job_event_url,
             JOB_FILE_REGISTRATION_URL=job_file_bulk_url,
             JOB_INPUT_STAGED=sh_bool(False),
-            REFERENCE_GENOME=shell_quote(reference_genome_id),
-            PIPELINE_VERSION=shell_quote(pipeline_version),
-            PIPELINE_ALIGNER=shell_quote(pipeline_aligner),
             QUEUE_TYPE=job.compute_resource.queue_type or "local",
             # BDS_SINGLE_NODE=sh_bool(False),
             # SLURM_ACCOUNT=slurm_account or "",
@@ -2394,6 +2354,13 @@ class JobCreate(JSONView):
             # or any output of the run_job.sh script.
             job_auth_header=callback_auth_header,
             environment=environment,
+            # User-derived values are kept out of `environment`, since Fabric's shell_env
+            # doesn't escape backslashes in the `export` it prepends to remote commands.
+            template_vars=dict(
+                REFERENCE_GENOME=reference_genome_id or "",
+                PIPELINE_VERSION=pipeline_version or "",
+                PIPELINE_ALIGNER=pipeline_aligner or "",
+            ),
         )
 
         # TESTING: Start cluster, run job, (pre-existing data), stop cluster

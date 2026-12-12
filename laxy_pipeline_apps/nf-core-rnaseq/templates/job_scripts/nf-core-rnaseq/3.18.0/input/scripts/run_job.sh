@@ -223,8 +223,8 @@ function register_files() {
 
 function set_genome_args() {
     # See if we can find a custom reference in the fetch_files list
-    local _fasta_fn=$(jq -e --raw-output '.params.fetch_files[] | select(.type_tags[] == "genome_sequence") | .name' "${PIPELINE_CONFIG}" || echo '')
-    local _annot_fn=$(jq -e --raw-output '.params.fetch_files[] | select(.type_tags[] == "genome_annotation") | .name' "${PIPELINE_CONFIG}" || echo '')
+    local _fasta_fn=$(jq -e --raw-output '.params.fetch_files[] | select(.type_tags[] == "genome_sequence") | .sanitized_filename' "${PIPELINE_CONFIG}" || echo '')
+    local _annot_fn=$(jq -e --raw-output '.params.fetch_files[] | select(.type_tags[] == "genome_annotation") | .sanitized_filename' "${PIPELINE_CONFIG}" || echo '')
     
     if [[ -z ${_fasta_fn} ]] && [[ -z ${_annot_fn} ]]; then
         export USING_CUSTOM_REFERENCE=no
@@ -465,7 +465,8 @@ function get_settings_from_pipeline_config() {
         export EXTRA_FLAGS="${EXTRA_FLAGS} --skip_alignment "
     fi
 
-    local -i _min_mapped_reads=$(jq --raw-output '.params."nf-core-rnaseq".min_mapped_reads // "5"' "${PIPELINE_CONFIG}")
+    local _min_mapped_reads=$(jq --raw-output '.params."nf-core-rnaseq".min_mapped_reads // "5"' "${PIPELINE_CONFIG}")
+    [[ "${_min_mapped_reads}" =~ ^[0-9]+$ ]] || fail_job 'set_extra_flags' "Invalid min_mapped_reads" 1
     export MIN_MAPPED_READS_ARG=" --min_mapped_reads ${_min_mapped_reads} "
 
     # Not currently exposed as a UI option (unlike min_mapped_reads above): nf-core/rnaseq's
@@ -474,7 +475,8 @@ function get_settings_from_pipeline_config() {
     # unset in pipeline_config.json, this falls through to nf-core's own default unchanged;
     # e2e/corpus tests override it to 0 to exercise star_salmon/featureCounts on tiny
     # synthetic read sets that would otherwise be filtered out here.
-    local -i _min_trimmed_reads=$(jq --raw-output '.params."nf-core-rnaseq".min_trimmed_reads // "10000"' "${PIPELINE_CONFIG}")
+    local _min_trimmed_reads=$(jq --raw-output '.params."nf-core-rnaseq".min_trimmed_reads // "10000"' "${PIPELINE_CONFIG}")
+    [[ "${_min_trimmed_reads}" =~ ^[0-9]+$ ]] || fail_job 'set_extra_flags' "Invalid min_trimmed_reads" 1
     export MIN_TRIMMED_READS_ARG=" --min_trimmed_reads ${_min_trimmed_reads} "
     
     local _trimmer=$(jq --raw-output '.params."nf-core-rnaseq".trimmer // ""' "${PIPELINE_CONFIG}")
