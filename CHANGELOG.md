@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - AGAT preprocessing is not applied inside `featurecounts_postnfcore.nf` (`PREPARE_ANNOTATION` decompresses/unlinks only); custom-reference AGAT rewriting lives in pipeline `run_job.sh` ahead of nf-core/rnaseq instead.
 
 ### Fixed
+- `celery-beat` starts again under Celery 5 (`-s` now follows the `beat` subcommand), so the scheduled `expire_old_jobs` and `clean_orphan_obj_perms` tasks run. The schedule file is stored on the `celerybeat-schedule` volume so it persists across container restarts.
 - Job input downloads via Apptainer no longer die with `Could not find a suitable TLS CA certificate bundle` when the compute node trust store is a RHEL path (`/etc/pki/tls/certs/ca-bundle.crt`) that the Debian downloader image does not have. The host bundle is copied onto the bind-mounted job directory and the container TLS env vars point at that copy.
 - API keys page uses the full content width and stays centred. Create and Revoke are no longer clipped when the row or table is narrow.
 - MCP `laxy_submit_job` stores read URLs as `{name, location}` file objects and fills `params.fetch_files` from those reads and any custom genome URLs, so job creation no longer crashes on a bare URL string. Job creation also accepts a sample cart that still has bare URL strings.

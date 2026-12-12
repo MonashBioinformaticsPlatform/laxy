@@ -119,9 +119,9 @@ services:
         "celery",
         "-A",
         "laxy",
+        "beat",
         "-s",
-        "/app/celerybeat-schedule",
-        "beat"
+        "/var/run/celerybeat-schedule/celerybeat-schedule"
       ]
     depends_on:
       - db
