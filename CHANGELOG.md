@@ -34,6 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - AGAT preprocessing is not applied inside `featurecounts_postnfcore.nf` (`PREPARE_ANNOTATION` decompresses/unlinks only); custom-reference AGAT rewriting lives in pipeline `run_job.sh` ahead of nf-core/rnaseq instead.
 
 ### Fixed
+- Job input and output FileSets created through the API are owned by the job owner from the start (previously their owner was only set once output files were indexed). A data migration fills in the owner of existing job FileSets.
+- `input_fileset_id` on job creation is used instead of crashing with HTTP 500.
 - `celery-beat` starts again under Celery 5 (`-s` now follows the `beat` subcommand), so the scheduled `expire_old_jobs` and `clean_orphan_obj_perms` tasks run. The schedule file is stored on the `celerybeat-schedule` volume so it persists across container restarts.
 - Job input downloads via Apptainer no longer die with `Could not find a suitable TLS CA certificate bundle` when the compute node trust store is a RHEL path (`/etc/pki/tls/certs/ca-bundle.crt`) that the Debian downloader image does not have. The host bundle is copied onto the bind-mounted job directory and the container TLS env vars point at that copy.
 - API keys page uses the full content width and stays centred. Create and Revoke are no longer clipped when the row or table is narrow.
@@ -144,6 +146,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - laxydl rejects archive member names (from a URL `#fragment`) that start with `-`, are absolute or contain `..`, and passes them to `tar` after `--`. Files extracted from a `#fragment` are now name-sanitised like other unpacked archives.
 - FileSet tarball downloads archive the input or output directory of the FileSet's job, and `FileSet.path` is read-only in the API. Tarball commands sent to compute hosts are shell-quoted.
 - `GET /api/v1/accesstokens/` lists only the caller's own share tokens (superusers still see all). `PUT /api/v1/job/<id>/accesstoken/` only accepts `expiry_time`, so an existing token can't be pointed at a different object.
+- Share tokens (including MCP `mcpdl.*` download tokens) are read-only for Files and FileSets. Token holders can still open a job's Degust session, but not force a new one.
+- FileSets, SampleCarts and PipelineRuns are only accessible to their owner (and superusers, plus read-only share tokens for FileSets). `GET /api/v1/job/<id>/accesstoken/` is limited to the job owner.
+- Job creation, job cloning, File creation and PipelineRun creation only accept IDs of FileSets, Files, SampleCarts and PipelineRuns owned by the caller.
 
 ## [Previous Versions]
 

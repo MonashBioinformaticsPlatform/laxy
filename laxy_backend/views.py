@@ -97,6 +97,8 @@ from .permissions import (
     token_is_valid,
     FileSetHasAccessTokenForJob,
     FileHasAccessTokenForJob,
+    CanSendFileToDegustWithAccessToken,
+    owned_by,
 )
 
 from .filters import IsOwnerFilter, IsPublicFilter
@@ -1421,7 +1423,7 @@ class FileSetView(GetMixin, DeleteMixin, PatchMixin, JSONView):
     queryset = FileSet.objects.all()
     serializer_class = FileSetSerializer
 
-    permission_classes = (IsAuthenticated | FileSetHasAccessTokenForJob,)
+    permission_classes = (IsOwner | IsSuperuser | FileSetHasAccessTokenForJob,)
 
     # permission_classes = (DjangoObjectPermissions,)
 
@@ -1613,7 +1615,7 @@ class SampleCartCreate(SampleCartCreateUpdate):
 
 
 class SampleCartView(GetMixin, DeleteMixin, SampleCartCreateUpdate):
-    # permission_classes = (DjangoObjectPermissions,)
+    permission_classes = (IsAuthenticated & (IsOwner | IsSuperuser),)
 
     @extend_schema(responses=SampleCartSerializer)
     @etag_headers
@@ -1827,7 +1829,7 @@ class PipelineRunView(GetMixin, DeleteMixin, PutMixin, PatchMixin, JSONView):
     queryset = PipelineRun.objects.all()
     serializer_class = PipelineRunSerializer
 
-    # permission_classes = (DjangoObjectPermissions,)
+    permission_classes = (IsAuthenticated & (IsOwner | IsSuperuser),)
 
     @extend_schema(responses=PipelineRunSerializer)
     @etag_headers
@@ -2232,7 +2234,9 @@ class JobCreate(JSONView):
         samplecart_id = None
         if pipeline_run_id:
             try:
-                pipelinerun_obj = PipelineRun.objects.get(id=pipeline_run_id)
+                pipelinerun_obj = owned_by(PipelineRun.objects, request.user).get(
+                    id=pipeline_run_id
+                )
                 request = _set_request_params_from_pipelinerun(request, pipelinerun_obj)
 
             except PipelineRun.DoesNotExist:
@@ -2264,6 +2268,20 @@ class JobCreate(JSONView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
+            samplecart = json.loads(request.data["params"]).get("sample_cart", {}) or {}
+            samplecart_id = samplecart.get("id", None)
+            if samplecart_id:
+                samplecart = (
+                    owned_by(SampleCart.objects, request.user)
+                    .filter(id=samplecart_id)
+                    .first()
+                )
+                if samplecart is None:
+                    return HttpResponse(
+                        reason=f"sample_cart {samplecart_id} does not exist",
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
             try:
                 job = serializer.save()  # owner=request.user)
             except DjangoValidationError as e:
@@ -2271,11 +2289,7 @@ class JobCreate(JSONView):
 
             # We associate the previously created SampleCart with our new Job object
             # (SampleCarts effectively should be readonly once associated with a Job).
-            samplecart = json.loads(request.data["params"]).get("sample_cart", {}) or {}
-            samplecart_id = samplecart.get("id", None)
-
             if samplecart_id:
-                samplecart = SampleCart.objects.get(id=samplecart_id)
                 samplecart.job = job
                 samplecart.save()
 
@@ -2843,7 +2857,10 @@ class JobAccessTokenView(JSONView, GetMixin):
         return ContentType.objects.get(app_label="laxy_backend", model="job")
 
     def _owns_target_object(self, user, obj_id):
-        target_obj = self._job_ct.get_object_for_this_type(id=obj_id)
+        try:
+            target_obj = self._job_ct.get_object_for_this_type(id=obj_id)
+        except Job.DoesNotExist:
+            return False
         return is_owner(user, target_obj) or self.request.user.is_superuser
 
     def get_queryset(self):
@@ -2877,6 +2894,9 @@ class JobAccessTokenView(JSONView, GetMixin):
         :rtype:
         -->
         """
+        if not self._owns_target_object(request.user, job_id):
+            return Response(status=status.HTTP_403_FORBIDDEN)
+
         obj = self.get_queryset().first()
         if obj:
             serializer = self.get_response_serializer(instance=obj)
@@ -2991,8 +3011,22 @@ class JobClone(JSONView):
 
         # pipelinerun = PipelineRun.objects.filter(sample_cart=samplecart_id).first()
         pipelinerun_id = job.params.get("pipelinerun_id", None)
-        pipelinerun = PipelineRun.objects.get(id=pipelinerun_id)
+        pipelinerun = owned_by(PipelineRun.objects, request.user).filter(
+            id=pipelinerun_id
+        ).first()
+        if pipelinerun is None:
+            return HttpResponse(
+                status=status.HTTP_404_NOT_FOUND,
+                reason=f"pipeline_run for job {job.id} not found",
+            )
         samplecart = pipelinerun.sample_cart
+        if samplecart is not None and not owned_by(
+            SampleCart.objects, request.user
+        ).filter(id=samplecart.id).exists():
+            return HttpResponse(
+                status=status.HTTP_404_NOT_FOUND,
+                reason=f"sample_cart for job {job.id} not found",
+            )
 
         if samplecart is not None:
             samplecart.pk = None
@@ -3040,7 +3074,7 @@ class SendFileToDegust(JSONView):
     queryset = File.objects.all()
     serializer_class = FileSerializer
 
-    permission_classes = (IsOwner | IsSuperuser | FileHasAccessTokenForJob,)
+    permission_classes = (IsOwner | IsSuperuser | CanSendFileToDegustWithAccessToken,)
 
     @extend_schema(responses=RedirectResponseSerializer)
     def post(self, request: Request, file_id: str, version=None):

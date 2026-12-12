@@ -22,6 +22,7 @@ from http.client import responses as response_code_messages
 from laxy_backend.models import SampleCart, PipelineRun, File, FileSet
 from laxy_backend.util import unique, is_valid_laxy_sftp_url
 from . import models
+from .permissions import owned_by
 
 import logging
 
@@ -163,13 +164,24 @@ class PingResponseSerializer(serializers.Serializer):
     env = serializers.CharField(max_length=255, required=False)
 
 
+class OwnedPrimaryKeyRelatedField(serializers.PrimaryKeyRelatedField):
+    """Only accepts IDs of objects owned by the requesting user (when there is a request)."""
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        request = self.context.get("request", None)
+        if request is None:
+            return queryset
+        return owned_by(queryset, request.user)
+
+
 class FileSerializer(BaseModelSerializer):
     name = serializers.CharField(max_length=255, required=False)
     path = serializers.CharField(max_length=4096, required=False)
     location = serializers.CharField(
         max_length=2048, validators=[models.URIValidator()]
     )
-    fileset = serializers.PrimaryKeyRelatedField(
+    fileset = OwnedPrimaryKeyRelatedField(
         queryset=FileSet.objects.all(), required=False
     )
     type_tags = serializers.ListField(default=[], required=False)
@@ -238,7 +250,7 @@ class FileSerializerPostRequest(FileSerializer):
     path = serializers.CharField(
         max_length=4096, required=False, allow_null=True, allow_blank=True, default=None
     )
-    fileset = serializers.PrimaryKeyRelatedField(
+    fileset = OwnedPrimaryKeyRelatedField(
         queryset=FileSet.objects.all(), required=False, allow_null=True, default=None
     )
 
@@ -655,6 +667,9 @@ class JobSerializerRequest(JobSerializerBase):
 
         input_files_data = validated_data.pop("input_files", [])
         input_fileset_id = validated_data.pop("input_fileset_id", None)
+        # input_fileset_id has source="input_files", so it arrives here as a string
+        if isinstance(input_files_data, str):
+            input_fileset_id, input_files_data = input_files_data or None, []
         # Output files can only be updated in a PATCH operation
         # output_files_data = validated_data.pop('output_files', [])
         compute_resource_id = validated_data.pop("compute_resource", None)
@@ -663,8 +678,10 @@ class JobSerializerRequest(JobSerializerBase):
         # flat id - unwrap it.
         if isinstance(compute_resource_id, dict):
             compute_resource_id = compute_resource_id.get("id")
-        job = models.Job.objects.create(**validated_data)
-        job = self._set_owner(job)
+        # Owner must be set before the first save, since Job.save() creates the
+        # input/output FileSets with the job's owner
+        job = self._set_owner(models.Job(**validated_data))
+        job.save()
 
         if compute_resource_id:
             compute = models.ComputeResource.objects.get(id=compute_resource_id)
@@ -684,7 +701,13 @@ class JobSerializerRequest(JobSerializerBase):
                 if not f_id:
                     input_file = models.File.objects.create(**f)
                 else:
-                    input_file = models.File.objects.get(id=f_id)
+                    input_file = (
+                        owned_by(models.File.objects, job.owner).filter(id=f_id).first()
+                    )
+                    if input_file is None:
+                        raise serializers.ValidationError(
+                            f"input_files: File {f_id} does not exist"
+                        )
 
                 ifileset.add(input_file)
 
@@ -696,7 +719,15 @@ class JobSerializerRequest(JobSerializerBase):
                     "input_fileset ID or a list "
                     "of input_files, not both."
                 )
-            ifileset = models.FileSet.objects.get(id=input_fileset_id)
+            ifileset = (
+                owned_by(models.FileSet.objects, job.owner)
+                .filter(id=input_fileset_id)
+                .first()
+            )
+            if ifileset is None:
+                raise serializers.ValidationError(
+                    f"input_fileset_id: FileSet {input_fileset_id} does not exist"
+                )
 
         job.input_files = ifileset
 
@@ -766,7 +797,7 @@ class PipelineRunSerializer(BaseModelSerializer):
 
 # TODO: Should we convert File UUIDs from the associated SampleCart into URLs here ?
 class PipelineRunCreateSerializer(PipelineRunSerializer):
-    sample_cart = serializers.PrimaryKeyRelatedField(
+    sample_cart = OwnedPrimaryKeyRelatedField(
         queryset=SampleCart.objects.all(), required=False, allow_null=True
     )
     # input_fileset = serializers.PrimaryKeyRelatedField(queryset=FileSet.objects.all())

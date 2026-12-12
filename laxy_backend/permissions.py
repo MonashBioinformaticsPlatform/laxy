@@ -91,6 +91,8 @@ class HasAccessTokenForEventLogSubject(permissions.BasePermission):
 
 class FileSetHasAccessTokenForJob(permissions.BasePermission):
     def has_object_permission(self, request, view, obj: FileSet):
+        if request.method not in SAFE_METHODS:
+            return False
         token = request.query_params.get("access_token", None)
         if token:
             jobs = obj.jobs()
@@ -101,7 +103,11 @@ class FileSetHasAccessTokenForJob(permissions.BasePermission):
 
 
 class FileHasAccessTokenForJob(permissions.BasePermission):
+    unsafe_methods_allowed = False
+
     def has_object_permission(self, request, view, obj: File):
+        if request.method not in SAFE_METHODS and not self.unsafe_methods_allowed:
+            return False
         token = request.query_params.get("access_token", None)
         if not token or obj.fileset_id is None:
             return False
@@ -109,6 +115,26 @@ class FileHasAccessTokenForJob(permissions.BasePermission):
             if token_is_valid(token, job.id):
                 return True
         return False
+
+
+def owned_by(queryset, user):
+    """Restrict a queryset to objects owned by `user` (superusers see everything)."""
+    if user is not None and user.is_superuser:
+        return queryset
+    if user is None or not user.is_authenticated:
+        return queryset.none()
+    return queryset.filter(owner=user)
+
+
+class CanSendFileToDegustWithAccessToken(FileHasAccessTokenForJob):
+    # Opening a Degust session only caches the session URL on the File, so share link
+    # viewers may do it, but not force_new, which replaces the owner's cached session
+    unsafe_methods_allowed = True
+
+    def has_object_permission(self, request, view, obj: File):
+        if request.query_params.get("force_new", False):
+            return False
+        return super().has_object_permission(request, view, obj)
 
 
 class IsSuperuser(permissions.BasePermission):
