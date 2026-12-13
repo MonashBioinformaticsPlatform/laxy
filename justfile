@@ -1,6 +1,10 @@
 # Laxy Development Commands
 # Run `just` to see available commands
 
+# dev, local-dev and test containers run as the host user (see compose.sh)
+export LAXY_UID := env("LAXY_UID", `id -u`)
+export LAXY_GID := env("LAXY_GID", `id -g`)
+
 # Default recipe shows help
 default:
     @just --list

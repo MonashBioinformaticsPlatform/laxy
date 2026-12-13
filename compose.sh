@@ -6,6 +6,9 @@ if [[ -z $LAXY_ENV ]]; then
 	exit 1
 fi
 
+# dev, local-dev and test containers run as the host user so files they write in the checkout stay ours
+export LAXY_UID="${LAXY_UID:-$(id -u)}" LAXY_GID="${LAXY_GID:-$(id -g)}"
+
 if [[ "${LAXY_ENV}" == "local-dev" ]]; then
     export LAXY_ENV=dev
     cmd="docker compose -f docker-compose.yml -f docker-compose.local-dev.yml"

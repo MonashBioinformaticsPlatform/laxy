@@ -13,7 +13,7 @@ volumes:
 services:
   django:
     image: '${IMAGE_REPO-docker.pkg.github.com/monashbioinformaticsplatform/laxy}/laxy:${LAXY_IMAGE_TAG-latest}'
-    # user: laxy
+    user: laxy
     # We must specify the .env file so that it gets sourced - otherwise every variable in .env would
     # need to be explicitly defined like: LAXY_DEBUG=${LAXY_DEBUG} in the environment section below.
     env_file:
@@ -38,7 +38,7 @@ services:
     #   - "8001:8001"
     networks:
       - private
-    command: bash -c "sleep 10 && python3 manage.py makemigrations --no-input && python3 manage.py migrate --no-input && gunicorn laxy.wsgi -b 0.0.0.0:8001 --forwarded-allow-ips='*' --worker-class gevent --timeout 240"
+    command: bash -c "sleep 10 && python3 manage.py makemigrations --check --dry-run --no-input && python3 manage.py migrate --no-input && gunicorn laxy.wsgi -b 0.0.0.0:8001 --forwarded-allow-ips='*' --worker-class gevent --timeout 240"
 
   dev-frontend-server:
     image: '${IMAGE_REPO-docker.pkg.github.com/monashbioinformaticsplatform/laxy}/laxy:${LAXY_IMAGE_TAG-latest}'
@@ -89,7 +89,7 @@ services:
 
   queue-high:
     image: '${IMAGE_REPO-docker.pkg.github.com/monashbioinformaticsplatform/laxy}/laxy:${LAXY_IMAGE_TAG-latest}'
-    # user: laxy
+    user: laxy
     command:
       [
         "celery",
@@ -121,7 +121,7 @@ services:
 
   queue-low:
     image: '${IMAGE_REPO-docker.pkg.github.com/monashbioinformaticsplatform/laxy}/laxy:${LAXY_IMAGE_TAG-latest}'
-    # user: laxy
+    user: laxy
     command:
       [
         "celery",
@@ -155,7 +155,7 @@ services:
 
   celery-beat:
     image: '${IMAGE_REPO-docker.pkg.github.com/monashbioinformaticsplatform/laxy}/laxy:${LAXY_IMAGE_TAG-latest}'
-    # user: laxy
+    user: laxy
     env_file:
       - .env
     environment:
@@ -165,6 +165,7 @@ services:
 
   flower:
     image: '${IMAGE_REPO-docker.pkg.github.com/monashbioinformaticsplatform/laxy}/laxy:${LAXY_IMAGE_TAG-latest}'
+    user: laxy
     env_file:
       - .env
     environment:

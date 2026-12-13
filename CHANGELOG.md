@@ -71,6 +71,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `JobSerializerResponse.update()`: `PATCH /job/{id}/` with a `compute_resource` field now works instead of returning an unhandled 500. Same root cause as the `JobSerializerRequest.create()` fix above (`source="compute_resource.id"` makes DRF build a nested `{"id": ...}` dict in `validated_data`), but on the update path `_update_attrs()` passed that dict straight to `setattr()`, and Django refuses to assign a dict to a `ForeignKey` (`ValueError: Cannot assign "{'id': ...}"`). The dict is now unwrapped and resolved to a `ComputeResource` instance (or `None` to clear it) before `_update_attrs()` runs; an unknown id now raises a 400 validation error rather than a 500.
 
 ### Changed
+- Prod `django` start runs `makemigrations --check` instead of `makemigrations`, and exits before `migrate` if a migration file is missing. A unit test runs the same check.
+- dev, local-dev and unit-test containers that mount the checkout run as the host user (`LAXY_UID` / `LAXY_GID`, set by `compose.sh` and `just`). Dev celery-beat keeps its schedule in `/tmp`.
 - nf-core-rnaseq and nf-core-rnaseq-brbseq job scripts pull `ghcr.io/monashbioinformaticsplatform/laxy/laxy-downloader:latest` instead of a pinned commit tag.
 - Rearrange laxy Dockerfile to improve build speed via caching 
 - Conda trust-store upgrade on a compute node logs `Updating conda environment.` instead of the conda, certifi and pip versions.
@@ -128,6 +130,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `shell-notebook` (generally unused)
 
 ### Security
+- The Laxy image and prod app services (`django`, `queue-*`, `celery-beat`, `flower`) run as the unprivileged `laxy` user instead of root. CI checks this with `scripts/check-container-users.sh`. Prod's `celerybeat-schedule` volume must be owned by uid 999.
 - Password hashers updated to prioritise Argon2
 - JWT token handling modernised with djangorestframework-simplejwt
 - CORS and CSRF configurations tightened to require proper URL schemes

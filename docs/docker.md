@@ -144,3 +144,24 @@ docker compose logs --timestamps --tail="10" -f django
 docker compose -f docker-compose.yml -f docker-compose.prod.yml build
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 ```
+
+The `django` container runs `makemigrations --check` before `migrate` on start, and exits if a model change has no migration file. Commit the migration and redeploy; migrations are never generated on prod.
+
+#### Container users
+
+The Laxy image runs as `laxy` (uid/gid 999), and prod sets `user: laxy` on the app services. The `celerybeat-schedule` volume must be owned by 999:
+
+```bash
+docker run --rm -v laxy_celerybeat-schedule:/v alpine chown -R 999:999 /v
+```
+
+In dev, local-dev and the unit tests, the services that bind-mount the checkout at `/app` run as `LAXY_UID:LAXY_GID`, so files they write belong to whoever owns the checkout. `compose.sh` and `just` set these from `id -u` / `id -g`; set them yourself if you call `docker compose` directly.
+
+Checkouts used with older, root-running containers may contain root-owned `__pycache__`, `node_modules` or `laxy_frontend/dist/backend_static` files. Fix them once with:
+
+```bash
+docker run --rm -v "$PWD":/w alpine sh -c \
+  "find /w -path /w/.fake-cluster-scratch -prune -o -user 0 -exec chown -h $(id -u):$(id -g) {} +"
+```
+
+`scripts/check-container-users.sh` (run in CI) fails if the image or a prod app service runs as root.

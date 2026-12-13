@@ -27,6 +27,8 @@ services:
       - LAXY_STATIC_URL=${LAXY_FRONTEND_URL-//dev.laxy.io:8002}/backend_static/
       # Number of gunicorn workers
       - WEB_CONCURRENCY=${WEB_CONCURRENCY-4}
+      - HOME=/tmp
+    user: "${LAXY_UID:-1000}:${LAXY_GID:-1000}"
     volumes:
       - .:/app
       - ./laxy_frontend/dist:/usr/share/nginx/html
@@ -84,6 +86,9 @@ services:
     build:
       context: .
       dockerfile: ./docker/laxy/Dockerfile
+    user: "${LAXY_UID:-1000}:${LAXY_GID:-1000}"
+    environment:
+      - HOME=/tmp
     command: ["celery", "-A", "laxy", "worker", "-E", "-l", "info", "-Ofair",
               # "--pool=solo",  # for use when remote debugging
               ]
@@ -106,6 +111,9 @@ services:
     build:
       context: .
       dockerfile: ./docker/laxy/Dockerfile
+    user: "${LAXY_UID:-1000}:${LAXY_GID:-1000}"
+    environment:
+      - HOME=/tmp
     command: ["celery", "-A", "laxy", "worker", "-E", "-l", "info", "-Ofair",
               "-Q", "low-priority",
               # "--pool=solo",  # for use when remote debugging
@@ -129,6 +137,11 @@ services:
     build:
       context: .
       dockerfile: ./docker/laxy/Dockerfile
+    user: "${LAXY_UID:-1000}:${LAXY_GID:-1000}"
+    environment:
+      - HOME=/tmp
+    # The schedule volume is owned by the image user (999), not the host user
+    command: ["celery", "-A", "laxy", "beat", "-s", "/tmp/celerybeat-schedule"]
     volumes:
       - .:/app
     logging:
@@ -138,8 +151,10 @@ services:
         max-file: "1"
 
   flower:
+    user: "${LAXY_UID:-1000}:${LAXY_GID:-1000}"
     environment:
       - FLOWER_BASIC_AUTH=user:pass
+      - HOME=/tmp
     ports:
       - "127.0.0.1:5556:5556"
     volumes:

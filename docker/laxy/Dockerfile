@@ -26,7 +26,9 @@ RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
     pip3 install -U -r requirements.txt
 
 RUN groupadd -r --gid 999 laxy && \
-    useradd -r --uid 999 --gid laxy -d /app -s /sbin/nologin -c "Laxy docker image user" laxy
+    useradd -r --uid 999 --gid laxy -d /app -s /sbin/nologin -c "Laxy docker image user" laxy && \
+    chown laxy:laxy /app && \
+    install -d -o laxy -g laxy /var/run/celerybeat-schedule
 
 ADD --chown=laxy:laxy . /app/
 
@@ -39,3 +41,5 @@ RUN mkdir -p $LAXY_STATIC_ROOT && \
 LABEL git_commit=$GIT_COMMIT
 ENV LAXY_VERSION=$GIT_COMMIT
 RUN echo "LAXY_VERSION=$LAXY_VERSION" >>/etc/environment
+
+USER laxy

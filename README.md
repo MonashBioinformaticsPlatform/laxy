@@ -62,6 +62,9 @@ The `LAXY_ENV` environment variable selects which overlay compose file is used b
 For day-to-day development, use `local-dev`. In this mode Celery tasks run synchronously
 inside the Django process (`CELERY_ALWAYS_EAGER=True`), so separate Celery workers are not needed.
 
+Containers that mount the checkout run as your user (`LAXY_UID` / `LAXY_GID`, set by `./compose.sh` and `just`).
+If an older checkout has root-owned files, see [docs/docker.md](docs/docker.md#container-users).
+
 ### Building
 
 Since your working copy of the source code is mounted inside the development container, you generally only need to rebuild containers when dependencies change (e.g. `requirements.txt`,

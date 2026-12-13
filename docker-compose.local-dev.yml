@@ -24,6 +24,8 @@ services:
       - LAXY_ADMIN_PASSWORD=adminpass
       - LAXY_SECRET_KEY=_do_please_change_this_in_production_
       - DEBUGGER_PORT=21004
+      - HOME=/tmp
+    user: "${LAXY_UID:-1000}:${LAXY_GID:-1000}"
     volumes:
       - .:/app
     # Django app accessible on the host without reverse proxy
@@ -39,7 +41,6 @@ services:
     depends_on:
       - db
     command: bash -c "sleep 10 &&
-      pip3 install -U ptvsd &&
       python3 manage.py migrate --no-input --run-syncdb &&
       python3 manage.py migrate --no-input &&
       python3 manage.py makemigrations --no-input &&
@@ -60,6 +61,8 @@ services:
       - LAXY_DEBUG=yes
       - LAXY_SSL=no
       - LAXY_FRONTEND_GOOGLE_OAUTH_CLIENT_ID=${LAXY_SOCIAL_AUTH_GOOGLE_OAUTH2_KEY}
+      - HOME=/tmp
+    user: "${LAXY_UID:-1000}:${LAXY_GID:-1000}"
     volumes:
       - .:/app
     # Frontend webpack-dev-server accessible on the host on port 8002

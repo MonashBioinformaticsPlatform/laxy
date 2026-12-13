@@ -46,6 +46,10 @@ jobs:
             # Build the base Laxy image locally so docker/laxy-test/Dockerfile
             # can use `FROM laxy:dev` without pulling from a remote registry.
             docker build . --file docker/laxy/Dockerfile --tag laxy:dev
+            scripts/check-container-users.sh laxy:dev
+
+            # The test container runs as the runner's uid so it can write to the checkout
+            export LAXY_UID=$(id -u) LAXY_GID=$(id -g)
 
             docker compose --file docker-compose.test.yml build \
                            --build-arg GIT_COMMIT=${{ github.sha }} unit-tests

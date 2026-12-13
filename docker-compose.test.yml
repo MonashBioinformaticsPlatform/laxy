@@ -41,6 +41,8 @@ services:
       - LAXY_JOB_TEMPLATE_PATHS=/app/laxy_backend/tests/test_data/templates
       # For pytest
       - DJANGO_SETTINGS_MODULE=laxy.settings
+      - HOME=/tmp
+    user: "${LAXY_UID:-1000}:${LAXY_GID:-1000}"
     volumes:
       - .:/app
     ports:
