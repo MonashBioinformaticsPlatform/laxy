@@ -86,6 +86,10 @@ def _init_fabric_env():
     #                                           os.environ.get('PATH', ''))
     # env.warn_only = getattr(settings, 'DEBUG', False)
     env.warn_only = False
+    # Not a login shell (Fabric's default is 'bash -l -c'), since profile scripts on
+    # compute hosts can print warnings (eg Lmod) into stdout that we parse.
+    # Job scripts are launched with an explicit 'bash -l -c' where the login env is needed.
+    env.shell = "/bin/bash --noprofile --norc -c"
     env.use_ssh_config = False
     env.load_ssh_configs = False
     # ssh_config = SSHConfig().parse(
