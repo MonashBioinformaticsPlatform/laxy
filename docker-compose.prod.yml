@@ -134,7 +134,7 @@ services:
         "-Ofair",
         "-Q",
         "low-priority",
-        "--concurrency=8"
+        "--concurrency=4"
       ]
     stop_grace_period: 5m
     stop_signal: SIGTERM
