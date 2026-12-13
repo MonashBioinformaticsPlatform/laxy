@@ -1,5 +1,6 @@
 #!/bin/bash
-# Fails if the Laxy image or any prod app service would run as root.
+# Fails if the Laxy image or any prod app service would run as root, or without
+# no-new-privileges and cap_drop ALL.
 # Usage: scripts/check-container-users.sh [image]   (default laxy:latest)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -22,5 +23,10 @@ bad = [s for s in ("django", "queue-high", "queue-low", "celery-beat", "flower")
        if services[s].get("user", "") in ("", "root", "0") or services[s]["user"].startswith(("root:", "0:"))]
 if bad:
     sys.exit(f"FAIL: prod services without a non-root user: {bad}")
-print("OK: prod app services set a non-root user")
+unhardened = [s for s in ("django", "queue-high", "queue-low", "celery-beat", "flower")
+              if "no-new-privileges:true" not in services[s].get("security_opt", [])
+              or "ALL" not in services[s].get("cap_drop", [])]
+if unhardened:
+    sys.exit(f"FAIL: prod services without no-new-privileges and cap_drop ALL: {unhardened}")
+print("OK: prod app services set a non-root user, no-new-privileges and cap_drop ALL")
 '

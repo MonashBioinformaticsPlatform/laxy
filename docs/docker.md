@@ -164,4 +164,6 @@ docker run --rm -v "$PWD":/w alpine sh -c \
   "find /w -path /w/.fake-cluster-scratch -prune -o -user 0 -exec chown -h $(id -u):$(id -g) {} +"
 ```
 
-`scripts/check-container-users.sh` (run in CI) fails if the image or a prod app service runs as root.
+The app services also set `no-new-privileges` and `cap_drop: ALL` (the `x-app-hardening` anchor in `docker-compose.yml`), so they can't gain privileges through setuid binaries and hold no capabilities. `fake-cluster` is unaffected, since it needs root for sshd and Slurm.
+
+`scripts/check-container-users.sh` (run in CI) fails if the image or a prod app service runs as root, or a prod app service is missing either setting.

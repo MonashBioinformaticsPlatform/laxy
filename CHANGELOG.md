@@ -132,7 +132,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `shell-notebook` (generally unused)
 
 ### Security
-- The Laxy image and prod app services (`django`, `queue-*`, `celery-beat`, `flower`) run as the unprivileged `laxy` user instead of root. CI checks this with `scripts/check-container-users.sh`. Prod's `celerybeat-schedule` volume must be owned by uid 999.
+- The Laxy image and prod app services (`django`, `queue-*`, `celery-beat`, `flower`) run as the unprivileged `laxy` user instead of root, with `no-new-privileges` and all Linux capabilities dropped in every environment. CI checks this with `scripts/check-container-users.sh`. Prod's `celerybeat-schedule` volume must be owned by uid 999.
 - Password hashers updated to prioritise Argon2
 - JWT token handling modernised with djangorestframework-simplejwt
 - CORS and CSRF configurations tightened to require proper URL schemes

@@ -1,5 +1,11 @@
+# Applied to the Laxy app services, which run as a non-root user and need no capabilities
+x-app-hardening: &app-hardening
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: ["ALL"]
+
 services:
   django:
+    <<: *app-hardening
     image: laxy:latest
     working_dir: /app
     environment:
@@ -52,6 +58,7 @@ services:
   #     - "15672"
 
   queue-high:
+    <<: *app-hardening
     image: laxy:latest
     working_dir: /app
     environment:
@@ -78,6 +85,7 @@ services:
       - rabbitmq
 
   queue-low:
+    <<: *app-hardening
     image: laxy:latest
     working_dir: /app
     environment:
@@ -106,6 +114,7 @@ services:
       - rabbitmq
 
   celery-beat:
+    <<: *app-hardening
     image: laxy:latest
     working_dir: /app
     environment:
@@ -130,6 +139,7 @@ services:
       - celerybeat-schedule:/var/run/celerybeat-schedule
 
   flower:
+    <<: *app-hardening
     # Alternative using public flower image
     #image: mher/flower:latest
     image: laxy:latest
