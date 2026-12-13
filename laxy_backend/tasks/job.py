@@ -952,6 +952,12 @@ def estimate_job_tarball_size(
 
         job_id = task_data.get("job_id")
         job = Job.objects.get(id=job_id)
+        if job.expired:
+            # Expired job files are mostly deleted, so a full tar of what's left is wasted I/O
+            task_result["skipped"] = "job expired"
+            task_data.update(result=task_result)
+            return task_data
+
         # stored_at = get_primary_compute_location_for_files(job.get_files())
         compute_locs = [
             c for c in get_compute_resources_for_files(job.get_files()) if c is not None

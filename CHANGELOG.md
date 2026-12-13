@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Job input and output FileSets created through the API are owned by the job owner from the start (previously their owner was only set once output files were indexed). A data migration fills in the owner of existing job FileSets.
+- `estimate_job_tarball_size` now skips expired jobs instead of running a full `tar` over the archived job directory, so a bulk admin "Estimate tarball size" action over old jobs no longer fills the low-priority queue and delays indexing of newly completed jobs.
 - `input_fileset_id` on job creation is used instead of crashing with HTTP 500.
 - `celery-beat` starts again under Celery 5 (`-s` now follows the `beat` subcommand), so the scheduled `expire_old_jobs` and `clean_orphan_obj_perms` tasks run. The schedule file is stored on the `celerybeat-schedule` volume so it persists across container restarts.
 - Job input downloads via Apptainer no longer die with `Could not find a suitable TLS CA certificate bundle` when the compute node trust store is a RHEL path (`/etc/pki/tls/certs/ca-bundle.crt`) that the Debian downloader image does not have. The host bundle is copied onto the bind-mounted job directory and the container TLS env vars point at that copy.

@@ -23,6 +23,7 @@ from ..tasks.job import (
     index_remote_files,
     _finalize_job_task_err_handler,
     set_job_status,
+    estimate_job_tarball_size,
     file_should_be_deleted,
     get_job_template_files,
 )
@@ -201,6 +202,15 @@ class TasksTest(TestCase):
         task_data = dict(job_id=self.job_one.id, status=Job.STATUS_COMPLETE)
         result = set_job_status(task_data)
         self.assertEqual(task_data["status"], Job.STATUS_COMPLETE)
+
+    def test_estimate_job_tarball_size_skips_expired_job(self):
+        self.job_one.expired = True
+        self.job_one.params["tarball_size"] = 1234
+        self.job_one.save()
+        task_data = estimate_job_tarball_size(dict(job_id=self.job_one.id))
+        self.assertEqual(task_data["result"], {"skipped": "job expired"})
+        self.job_one.refresh_from_db()
+        self.assertEqual(self.job_one.params["tarball_size"], 1234)
 
     # See: https://stackoverflow.com/q/46530784
     #      https://stackoverflow.com/q/42058295
