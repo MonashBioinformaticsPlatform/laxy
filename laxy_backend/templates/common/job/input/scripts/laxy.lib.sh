@@ -506,6 +506,7 @@ function add_to_manifest() {
     #" md5:eb8c7a1382f1ef0cf984749a42e136bc","output/sikRun/bamFiles/SRR5963441_ss_sorted_mdups.bam","bam,alignment",{"metadata":"datadata"}
 
     local manifest_path="${JOB_PATH}/manifest.csv"
-    DOWNLOAD_CACHE_PATH="${DOWNLOAD_CACHE_PATH:-}" \
+    # env rather than a prefix assignment, since some run_job.sh scripts make this readonly (and unexported)
+    env DOWNLOAD_CACHE_PATH="${DOWNLOAD_CACHE_PATH:-}" \
         python3 "${INPUT_SCRIPTS_PATH}/add_to_manifest.py" "${manifest_path}" "$1" "$2" "${3:-}"
 }
