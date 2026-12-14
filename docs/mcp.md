@@ -47,7 +47,7 @@ Prefer MCP for browse / diagnose / light mutate workflows with an agent. Prefer 
 UI share tokens and `mcpdl.*` download tokens are separate. `/job/{id}/accesstoken/` ignores `mcpdl.*`. After downloads finish, call `laxy_revoke_download_tokens(job_id)`. `laxy_revoke_job_share` only removes the UI share link.
 
 - Agents should download with `curl -fL -o <name> '<download_url>'` (`-f` so a 504/HTML error page is not saved as the file). Do **not** put the long-lived MCP/DRF token in the curl command.
-- File rows include `availability`: `online` or `archive` (default location is an archive host; downloads may stall or 504 while staging). Nginx read timeout for `/api/v1/file/*/content/` is 1 hour.
+- File rows include `availability`: `online` or `archive` (default location is an archive host; downloads may stall or 504 while staging). The Caddy proxy has no read timeout, so a staging download waits for the archive host.
 - Or append `?access_token=<token>` to `download_path` / `api_base_url`.
 - Re-call `laxy_get_download_urls` before expiry to refresh.
 

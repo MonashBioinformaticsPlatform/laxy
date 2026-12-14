@@ -19,11 +19,12 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml config --format 
     python3 -c '
 import json, sys
 services = json.load(sys.stdin)["services"]
-bad = [s for s in ("django", "queue-high", "queue-low", "celery-beat", "flower")
+app = ("django", "queue-high", "queue-low", "celery-beat", "flower", "caddy")
+bad = [s for s in app
        if services[s].get("user", "") in ("", "root", "0") or services[s]["user"].startswith(("root:", "0:"))]
 if bad:
     sys.exit(f"FAIL: prod services without a non-root user: {bad}")
-unhardened = [s for s in ("django", "queue-high", "queue-low", "celery-beat", "flower")
+unhardened = [s for s in app
               if "no-new-privileges:true" not in services[s].get("security_opt", [])
               or "ALL" not in services[s].get("cap_drop", [])]
 if unhardened:

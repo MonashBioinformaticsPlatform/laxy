@@ -108,7 +108,7 @@ docker compose -f docker-compose.yml -f docker-compose.local-dev.yml logs --tail
 | `splash`               | Web scraper backend                        |
 
 In `local-dev` mode, the Celery workers (`queue-high`, `queue-low`), `celery-beat`, `flower`,
-and `nginx` services are disabled.
+and `caddy` services are disabled.
 
 ### Running tests
 
@@ -191,7 +191,7 @@ Example client config:
 }
 ```
 
-Local-dev (HTTP) / staging may use `http://localhost:8001/api/v1/mcp/` or HTTPS via nginx.
+Local-dev (HTTP) / staging may use `http://localhost:8001/api/v1/mcp/` or HTTPS via Caddy.
 
 Read tools cover jobs/files/pipelines/genomes/ENA/remote-browse/share lookup (see [docs/mcp.md](docs/mcp.md)). Write tools (submit/clone/start/cancel/share/tarball URLs/Degust/update cart & pipeline run) are disabled unless `LAXY_MCP_ENABLE_WRITE_TOOLS=yes`. Re-runs use `laxy_clone_job` then `laxy_start_job` (optional edits in between).
 

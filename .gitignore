@@ -103,6 +103,8 @@ launch.json
 celerybeat.pid
 certs/
 nginx.conf
+# Site-specific WAF rules, kept out of the public repo
+caddy/
 # Annotation corpus: __pycache__ for the corpus test helpers
 tests/data/annotation_corpus/__pycache__/
 

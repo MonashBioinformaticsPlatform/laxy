@@ -3,10 +3,7 @@ networks:
 
 
 volumes:
-  # static_assets:
-  certs:
   dbdata:
-  ssl-acme-challenge:
   celerybeat-schedule:
 
 
@@ -176,70 +173,18 @@ services:
     networks:
       - private
 
-  nginx:
-    image: '${IMAGE_REPO-docker.pkg.github.com/monashbioinformaticsplatform/laxy}/laxy-static-nginx:${LAXY_IMAGE_TAG-latest}'
-    command: >
-      sh -c "
-        until [ -f /certs/fullchain.pem ] && [ -f /certs/key.pem ]; do
-          echo `date`': Waiting for SSL certificates ..';
-          sleep 5;
-        done;
-
-        # Templating the nginx.conf in this way has proven fragile in practise, so disabled for the moment
-        # in favor of an nginx.conf external to to the container (via a host-bind volume)
-        # export LAXY_FRONTEND_HOST=`echo $LAXY_FRONTEND_URL | cut -f 2 -d ':' | sed 's/\/\///g'`
-        # export LAXY_API_HOST=`echo $LAXY_FRONTEND_API_URL | cut -f 2 -d ':' | sed 's/\/\///g'`
-        #
-        # if [ ! -f /etc/nginx/nginx.conf ] || [ -w /etc/nginx/nginx.conf ]; then
-        #   # NOTE: Double dollar sign $$ prevents docker-compose interpolating
-        #   envsubst '$${LAXY_FRONTEND_HOST} $${LAXY_API_HOST}' </etc/nginx/nginx.conf.template >/etc/nginx/nginx.conf
-        # fi
-
-        /usr/sbin/nginx -g 'daemon off;'
-      "
+  caddy:
+    image: '${IMAGE_REPO-docker.pkg.github.com/monashbioinformaticsplatform/laxy}/laxy-static-caddy:${LAXY_IMAGE_TAG-latest}'
+    environment:
+      - LAXY_FRONTEND_URL=${LAXY_FRONTEND_URL:-https://laxy.io}
+      - LAXY_FRONTEND_API_URL=${LAXY_FRONTEND_API_URL:-https://api.laxy.io}
     ports:
-      # we need port 80 so nginx can redirect to 443, also for Let's Encrypt http-01 challenge
+      # 80 for the HTTP to HTTPS redirect and the ACME HTTP-01 challenge; UDP 443 for HTTP/3
       - '80:80'
       - '443:443'
-    depends_on:
-      - ssl-certs-cron
+      - '443:443/udp'
     networks:
       - private
-    volumes:
-      # - static_assets:/usr/share/nginx/html:ro
-      # We need read-only access to /usr/share/nginx/html/.well-known/acme-challenge to serve this for
-      # the Let's Encrypt http-01 challenge
-      - ssl-acme-challenge:/usr/share/nginx/html/.well-known/:ro
-      - certs:/certs:ro
-      - ./nginx.conf:/etc/nginx/nginx.conf:ro
-
-  ssl-certs-cron:
-    image: '${IMAGE_REPO-docker.pkg.github.com/monashbioinformaticsplatform/laxy}/ssl-certs:latest'
-    environment:
-      # No quotes !
-      - ACME_SSL_DOMAINS=${ACME_SSL_DOMAINS-laxy.io api.laxy.io}
-      - LAXY_ADMIN_EMAIL=${LAXY_ADMIN_EMAIL-}
-    # Run certificate renewel/creation on startup if missing. Then run crond in foreground forever.
-    #    command: >
-    #      /bin/bash -c "
-    #        [[ ! -f /certs/key.pem ]] && \
-    #        cron && \
-    #        anacron && \
-    #        touch /var/log/ssl-certs-cron.log && \
-    #        tail -f /var/log/ssl-certs-cron.log
-    #      "
-    deploy:
-      restart_policy:
-        condition: on-failure
-        delay: 5s
-        max_attempts: 3
-        window: 120s
-    volumes:
-      # we need to write access to /usr/share/nginx/html/.well-known/ for
-      # Let's Encrypt the http-01 challenge (acme-challenge)
-      - ssl-acme-challenge:/usr/share/nginx/html/.well-known/
-      # - static_assets:/usr/share/nginx/html
-      - certs:/certs
 
   splash:
     networks:

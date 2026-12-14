@@ -20,9 +20,9 @@ fi
 if [[ "${@}" == "up" ]]; then
     eval ${cmd} up -d
 elif [[ "${1}" == "build" && -z "${2}" ]]; then
-    # Build django first since nginx depends on laxy:latest image
-    # (COPY --from=laxy:latest in nginx Dockerfile)
-    echo "Building django first (nginx depends on laxy:latest)..."
+    # Build django first since caddy depends on laxy:latest image
+    # (COPY --from=laxy:latest in the laxy-static-caddy Dockerfile)
+    echo "Building django first (caddy depends on laxy:latest)..."
     eval ${cmd} build django
     eval ${cmd} build
 else

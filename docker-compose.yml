@@ -164,11 +164,20 @@ services:
       - queue-high
       - queue-low
 
-  nginx:
-    image: laxy-static-nginx:latest
-    # Really, django depends on nginx, however because of the way nginx hostname resolution
-    # works during startup, the django service (and associated internal DNS name) must
-    # exist BEFORE nginx starts.
+  caddy:
+    <<: *app-hardening
+    image: laxy-static-caddy:latest
+    user: "1000:1000"
+    # Overrides set LAXY_FRONTEND_URL and LAXY_FRONTEND_API_URL, which become the site addresses
+    environment:
+      - LAXY_WAF=${LAXY_WAF:-on}
+    volumes:
+      # Certificates and the ACME account: must persist, or every start re-issues certificates
+      - caddy_data:/data
+      - caddy_config:/config
+      # Site-specific WAF directives that are not committed (see docs/docker.md)
+      - ./caddy/waf.d:/etc/caddy/waf.d:ro
+    restart: unless-stopped
     depends_on:
       - django
 
@@ -187,3 +196,5 @@ volumes:
   dbdata: null
   rabbitmq_data: null
   celerybeat-schedule: null
+  caddy_data: null
+  caddy_config: null

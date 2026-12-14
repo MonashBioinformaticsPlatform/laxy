@@ -1,0 +1,79 @@
+# Site addresses are the frontend and API URLs from .env, eg https://laxy.io and
+# https://api.laxy.io. A port in the URL (as on dev) is served on that port.
+# Caddy obtains and renews certificates for both names, and redirects port 80 to HTTPS.
+
+(common) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		# Keeps ?access_token= share links out of the Referer header sent to other sites
+		Referrer-Policy "same-origin"
+		-Server
+	}
+	encode zstd gzip
+	log {
+		output file /data/logs/access.log {
+			roll_size 100MiB
+			roll_keep 10
+		}
+		format filter {
+			request>uri query {
+				replace access_token REDACTED
+			}
+		}
+	}
+}
+
+# Set LAXY_WAF=off and recreate the container to take the WAF out of the request path
+(waf_on) {
+	waf {
+		rule_file /etc/caddy/waf/rules.json
+		log_severity info
+		log_json
+		# ponytail: no rotation for this file; size it up after the learning period
+		log_path /data/logs/waf.json
+		# Site-specific WAF directives kept out of the public repo (eg extra rule_file
+		# lines), bind-mounted from the host's caddy/waf.d/
+		import /etc/caddy/waf.d/*.caddy
+	}
+}
+(waf_off) {
+}
+
+# Without this, port 80 redirects any Host header to HTTPS on that host
+http:// {
+	respond 404
+}
+
+{$LAXY_FRONTEND_URL} {
+	import common
+	header {
+		X-Frame-Options "DENY"
+		# Current prod policy, to be tightened separately
+		Content-Security-Policy "default-src https: * 'unsafe-eval' 'unsafe-inline'; font-src *; img-src * data:; script-src * 'unsafe-inline' 'unsafe-eval'; style-src * 'unsafe-inline';"
+	}
+	route {
+		import waf_{$LAXY_WAF:on}
+		root * /srv/frontend
+		file_server
+	}
+}
+
+{$LAXY_FRONTEND_API_URL} {
+	import common
+	request_body {
+		max_size 100MB
+	}
+	route {
+		import waf_{$LAXY_WAF:on}
+		reverse_proxy {
+			# Re-resolve so scaled or restarted django replicas are picked up without a restart
+			dynamic a django 8001 {
+				refresh 10s
+			}
+			lb_policy round_robin
+			lb_retries 2
+			flush_interval -1
+		}
+	}
+}

@@ -111,7 +111,7 @@ jobs:
           export LAXY_ENV=${{ env.LAXY_ENV }}
           docker build . --file docker/laxy/Dockerfile --tag laxy --build-arg GIT_COMMIT=${{ env.GIT_SHORT_COMMIT }}
 
-      - name: Build Laxy frontend image (nginx + static assets)
+      - name: Build Laxy frontend image (Caddy + static assets)
         run: |
           export LAXY_ENV=${{ env.LAXY_ENV }}
 
@@ -121,7 +121,7 @@ jobs:
           LAXY_FRONTEND_URL=https://laxy.io
           LAXY_FRONTEND_API_URL=https://api.laxy.io
 
-          docker build . --file docker/laxy-static-nginx/Dockerfile --tag laxy-static-nginx \
+          docker build . --file docker/laxy-static-caddy/Dockerfile --tag laxy-static-caddy \
                          --build-arg GIT_COMMIT=${{ env.GIT_SHORT_COMMIT }} \
                          --build-arg LAXY_FRONTEND_GOOGLE_OAUTH_CLIENT_ID=$LAXY_FRONTEND_GOOGLE_OAUTH_CLIENT_ID \
                          --build-arg LAXY_FRONTEND_URL=$LAXY_FRONTEND_URL \
@@ -146,13 +146,13 @@ jobs:
           echo "Pushing ${IMAGE_ID}:${{ env.GIT_SHORT_COMMIT }}"
           docker push "${IMAGE_ID}:${{ env.GIT_SHORT_COMMIT }}"
 
-      - name: Push laxy-static-nginx image
+      - name: Push laxy-static-caddy image
         run: |
           function to_lower() {
             echo $1 | tr '[:upper:]' '[:lower:]'
           }
 
-          export IMAGE_NAME=laxy-static-nginx
+          export IMAGE_NAME=laxy-static-caddy
           export IMAGE_ID=$(to_lower "${{ env.REGISTRY }}/${{ github.repository }}/${IMAGE_NAME}")
           docker tag "${IMAGE_NAME}" "${IMAGE_ID}:${{ env.IMAGE_TAG }}"
           docker tag "${IMAGE_NAME}" "${IMAGE_ID}:${{ env.GIT_SHORT_COMMIT }}"

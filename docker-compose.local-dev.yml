@@ -175,12 +175,11 @@ services:
     command: "Service disabled"
     restart: "no"
 
-  nginx:
+  # local-dev uses the node dev server and runserver directly, with no proxy
+  caddy:
     image: alpine
     entrypoint:
       - /bin/echo
     command: "Service disabled"
     restart: "no"
-    ports:
-      # dev
-      - "127.0.0.1:9999:80"
+    volumes: !reset []

@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Synthetic annotation corpus under `tests/data/annotation_corpus/`: a deterministic, bacterial-scale (two-chromosome, ~150 kb) FASTA + GTF/GFF3 + generated FASTQ fixture set for real end-to-end testing of annotation detection, filtering, and the FASTA/annotation seqid pre-flight. Twenty cases span Ensembl/GENCODE/RefSeq eukaryotes, NCBI/Bakta/Prokka/SnapGene prokaryotes, and failure modes (seqid mismatch, 8-column rows, empty files, CRLF/BOM, AGAT-converted inputs). Adding a new example is a three-step operation (drop the annotation file, add one line to the `META` table in `make_manifests.py`, regenerate manifests); reads auto-generate from each annotation's feature coordinates so no manual read authoring is required. Run with `just test-annotation-corpus` (fast tiers, no Django/containers) or `just test-annotation-corpus-e2e` (full nf-core/rnaseq).
 
 ### Removed
+- `ACME_SSL_DOMAINS` and the `laxy-static-nginx` image (CI no longer builds it). The `ssl-certs` image and `docker/laxy-static-nginx/` remain for one release, for rollback.
 - User profile no longer displays the 14-day JWT. Use a named API key from the API Keys page for scripts, curl, and agents.
 - Removed `coreapi` and `coreschema` dependencies (replaced with native DRF OpenAPI parameter support via `get_schema_operation_parameters`)
 - `robox` package (Degust upload now uses `requests` multipart POST; no longer used elsewhere)
@@ -73,6 +74,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `JobSerializerResponse.update()`: `PATCH /job/{id}/` with a `compute_resource` field now works instead of returning an unhandled 500. Same root cause as the `JobSerializerRequest.create()` fix above (`source="compute_resource.id"` makes DRF build a nested `{"id": ...}` dict in `validated_data`), but on the update path `_update_attrs()` passed that dict straight to `setattr()`, and Django refuses to assign a dict to a `ForeignKey` (`ValueError: Cannot assign "{'id': ...}"`). The dict is now unwrapped and resolved to a `ComputeResource` instance (or `None` to clear it) before `_update_attrs()` runs; an unknown id now raises a 400 validation error rather than a 500.
 
 ### Changed
+- Caddy (`laxy-static-caddy` image) replaces the `nginx` and `ssl-certs-cron` services. It serves the frontend, proxies the API, and obtains and renews its own Let's Encrypt certificates, so the certbot container and the host cron job are no longer needed. Site addresses come from `LAXY_FRONTEND_URL` and `LAXY_FRONTEND_API_URL`; certificates persist in the `caddy_data` volume. The proxy re-resolves `django` replicas every 10 s instead of once at start-up. See `docs/docker.md`.
 - Prod `django` start runs `makemigrations --check` instead of `makemigrations`, and exits before `migrate` if a migration file is missing. A unit test runs the same check.
 - dev, local-dev and unit-test containers that mount the checkout run as the host user (`LAXY_UID` / `LAXY_GID`, set by `compose.sh` and `just`). Dev celery-beat keeps its schedule in `/tmp`.
 - nf-core-rnaseq and nf-core-rnaseq-brbseq job scripts pull `ghcr.io/monashbioinformaticsplatform/laxy/laxy-downloader:latest` instead of a pinned commit tag.
@@ -132,6 +134,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `shell-notebook` (generally unused)
 
 ### Security
+- The proxy sets HSTS, `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin` on both sites, and `X-Frame-Options: DENY` on the frontend. Caddy's TLS defaults (TLS 1.2+) replace hand-set ciphers. API request bodies are limited to 100 MB (was 1 TB). Port 80 only redirects the configured host names. Caddy's access log redacts `access_token`.
+- The [caddy-waf](https://github.com/fabriziosalmi/caddy-waf) web application firewall inspects requests on prod and dev, with all rules in log-only mode while normal traffic is profiled. Site-specific rules can be added from the gitignored `caddy/waf.d/`.
 - The Laxy image and prod app services (`django`, `queue-*`, `celery-beat`, `flower`) run as the unprivileged `laxy` user instead of root, with `no-new-privileges` and all Linux capabilities dropped in every environment. CI checks this with `scripts/check-container-users.sh`. Prod's `celerybeat-schedule` volume must be owned by uid 999.
 - Password hashers updated to prioritise Argon2
 - JWT token handling modernised with djangorestframework-simplejwt

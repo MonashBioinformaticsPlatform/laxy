@@ -147,6 +147,28 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 
 The `django` container runs `makemigrations --check` before `migrate` on start, and exits if a model change has no migration file. Commit the migration and redeploy; migrations are never generated on prod.
 
+#### Reverse proxy, TLS and WAF (Caddy)
+
+The `caddy` service (`docker/laxy-static-caddy/`) serves the frontend and `backend_static` files, reverse-proxies the API to the `django` replicas, and obtains and renews TLS certificates from Let's Encrypt. The site addresses are `LAXY_FRONTEND_URL` and `LAXY_FRONTEND_API_URL` from `.env`, so a port in the URL (as on dev, `https://dev.laxy.io:8002`) is served on that port. Port 80 must be reachable for the ACME HTTP-01 challenge and the HTTP to HTTPS redirect.
+
+- Certificates and the ACME account live in the `caddy_data` volume. Don't delete it, or every start re-issues certificates and runs into Let's Encrypt rate limits.
+- Certificate status: `docker compose ... logs caddy | grep -i certificate`, or look under `/data/caddy/certificates` in the container.
+- Access logs (JSON, `access_token` values redacted) are written to `/data/logs/access.log` in the container and rotated at 100 MiB.
+
+The [caddy-waf](https://github.com/fabriziosalmi/caddy-waf) module inspects every request. Its rules start in log-only mode, so nothing is blocked yet; matches go to `/data/logs/waf.json` (and the container logs) to show what normal traffic looks like before rules are tightened. To list the rules that matched:
+
+```bash
+docker compose ... exec caddy sh -c 'grep "Rule action" /data/logs/waf.json' | jq -r .rule_id | sort | uniq -c | sort -rn
+```
+
+Site-specific rules that shouldn't be in this public repo go in `caddy/waf.d/` in the checkout (gitignored), which is mounted at `/etc/caddy/waf.d`. Every `*.caddy` file there is included in the `waf` block, eg `caddy/waf.d/local.caddy`:
+
+```caddyfile
+rule_file /etc/caddy/waf.d/local-rules.json
+```
+
+The rule file format is described in the caddy-waf [rules docs](https://github.com/fabriziosalmi/caddy-waf/blob/main/docs/rules.md); use `"action": "block"` for rules that should block. Rule files are reloaded when they change. After adding or changing a `.caddy` file, run `docker compose ... exec caddy caddy reload --config /etc/caddy/Caddyfile`. To take the WAF out of the request path, set `LAXY_WAF=off` in `.env` and recreate the `caddy` container.
+
 #### Container users
 
 The Laxy image runs as `laxy` (uid/gid 999), and prod sets `user: laxy` on the app services. The `celerybeat-schedule` volume must be owned by 999:
@@ -164,6 +186,8 @@ docker run --rm -v "$PWD":/w alpine sh -c \
   "find /w -path /w/.fake-cluster-scratch -prune -o -user 0 -exec chown -h $(id -u):$(id -g) {} +"
 ```
 
-The app services also set `no-new-privileges` and `cap_drop: ALL` (the `x-app-hardening` anchor in `docker-compose.yml`), so they can't gain privileges through setuid binaries and hold no capabilities. `fake-cluster` is unaffected, since it needs root for sshd and Slurm.
+The `caddy` image runs as uid/gid 1000 and binds ports 80 and 443 without capabilities, since Docker lets unprivileged processes bind low ports inside a container.
+
+The app services and `caddy` also set `no-new-privileges` and `cap_drop: ALL` (the `x-app-hardening` anchor in `docker-compose.yml`), so they can't gain privileges through setuid binaries and hold no capabilities. `fake-cluster` is unaffected, since it needs root for sshd and Slurm.
 
 `scripts/check-container-users.sh` (run in CI) fails if the image or a prod app service runs as root, or a prod app service is missing either setting.
