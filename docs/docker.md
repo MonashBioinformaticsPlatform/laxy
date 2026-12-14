@@ -153,9 +153,9 @@ The `caddy` service (`docker/laxy-static-caddy/`) serves the frontend and `backe
 
 - Certificates and the ACME account live in the `caddy_data` volume. Don't delete it, or every start re-issues certificates and runs into Let's Encrypt rate limits.
 - Certificate status: `docker compose ... logs caddy | grep -i certificate`, or look under `/data/caddy/certificates` in the container.
-- Access logs (JSON, `access_token` values redacted) are written to `/data/logs/access.log` in the container and rotated at 100 MiB.
+- Access logs (JSON) are written to `/data/logs/access.log` in the container and rotated at 100 MiB. `access_token` values are cut to their first 6 characters and the `Authorization` header is replaced with `REDACTED`. Django and Celery logs shorten tokens the same way (JWTs to their last 6 characters, via `laxy.utils.install_log_token_redaction`).
 
-The [caddy-waf](https://github.com/fabriziosalmi/caddy-waf) module inspects every request. Its rules start in log-only mode, so nothing is blocked yet; matches go to `/data/logs/waf.json` (and the container logs) to show what normal traffic looks like before rules are tightened. To list the rules that matched:
+The [caddy-waf](https://github.com/fabriziosalmi/caddy-waf) module inspects every request. It is built from source with `docker/laxy-static-caddy/caddy-waf-redact-uri.patch` applied, which stops its per-request log line recording `access_token` values; caddy-waf is AGPL-3.0, and the patch in this repo is our modified source. Its rules start in log-only mode, so nothing is blocked yet; matches go to `/data/logs/waf.json` (and the container logs) to show what normal traffic looks like before rules are tightened. To list the rules that matched:
 
 ```bash
 docker compose ... exec caddy sh -c 'grep "Rule action" /data/logs/waf.json' | jq -r .rule_id | sort | uniq -c | sort -rn

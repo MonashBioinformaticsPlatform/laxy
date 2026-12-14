@@ -1,6 +1,39 @@
+import logging
 import os
+import re
 import string
 from random import choice
+
+_JWT_RE = re.compile(r"eyJ[\w-]*\.[\w-]*\.[\w-]+")
+_ACCESS_TOKEN_RE = re.compile(r"(access_token=[^&\s\"']{6})[^&\s\"']+")
+
+
+def redact_tokens(text: str) -> str:
+    """
+    Shorten JWTs to their last 6 characters (the first part of every JWT is the same)
+    and access_token query values to their first 6, so log lines can still be matched
+    to a token when debugging.
+    """
+    text = _JWT_RE.sub(lambda m: f"<JWT ...{m.group()[-6:]}>", text)
+    return _ACCESS_TOKEN_RE.sub(r"\1...", text)
+
+
+def install_log_token_redaction():
+    # A record factory covers every logger and handler in the process, including the
+    # ones Celery installs in workers, so tokens in task results don't reach the logs
+    default_factory = logging.getLogRecordFactory()
+
+    def factory(*args, **kwargs):
+        record = default_factory(*args, **kwargs)
+        try:
+            message = record.getMessage()
+        except Exception:
+            return record
+        if "eyJ" in message or "access_token=" in message:
+            record.msg, record.args = redact_tokens(message), ()
+        return record
+
+    logging.setLogRecordFactory(factory)
 
 
 def _generate_secret_key(length=64):

@@ -1,3 +1,4 @@
+import logging
 import os
 import tempfile
 from unittest import mock
@@ -83,3 +84,14 @@ class WebHardeningTest(TestCase):
             r = self.owner_client.post(url)
         self.assertNotEqual(r.status_code, 200)
         self.assertNotIn("evil.example.com", r.content.decode())
+
+    def test_tokens_are_redacted_in_logs(self):
+        jwt = "eyJhbGciOiJIUzI1NiJ9.eyJ1c2VyX2lkIjoiYWJjIn0.Sig_nature-123456"
+        with self.assertLogs("laxy_backend.test", level="INFO") as logs:
+            logging.getLogger("laxy_backend.test").info(
+                "result: %s", {"job_auth_header": f"Authorization: Bearer {jwt}",
+                               "url": "/api/v1/job/x/?access_token=af4a9c52-1dd7-4c69&x=1"})
+        line = logs.output[0]
+        self.assertNotIn(jwt, line)
+        self.assertIn("<JWT ...123456>", line)
+        self.assertIn("access_token=af4a9c...&x=1", line)

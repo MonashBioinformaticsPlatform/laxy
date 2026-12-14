@@ -31,12 +31,18 @@ ARG CADDY_WAF_VERSION=v0.4.19
 # A file capability on the binary stops it starting under cap_drop ALL. Docker already
 # lets non-root processes bind ports below 1024 inside the container.
 ENV XCADDY_SETCAP=0
-RUN apk add --no-cache jq && \
-    xcaddy build --with github.com/fabriziosalmi/caddy-waf@${CADDY_WAF_VERSION} --output /usr/bin/caddy
+# Patched so the per-request log line doesn't record ?access_token= values (and sensitive
+# values keep a short prefix for debugging). The patch is here to meet AGPL-3.0 source terms.
+COPY docker/laxy-static-caddy/caddy-waf-redact-uri.patch /tmp/
+RUN apk add --no-cache jq patch && \
+    dir=$(go mod download -json github.com/fabriziosalmi/caddy-waf@${CADDY_WAF_VERSION} | jq -r .Dir) && \
+    cp -r "$dir" /src-caddy-waf && chmod -R u+w /src-caddy-waf && \
+    patch -d /src-caddy-waf -p1 </tmp/caddy-waf-redact-uri.patch && \
+    xcaddy build --with github.com/fabriziosalmi/caddy-waf=/src-caddy-waf --output /usr/bin/caddy
 # The curated rules plus the per-category bundles, all set to log only so we can learn
 # what normal traffic matches before blocking anything. Response-phase rules are left
 # out because they make the WAF hold response bodies in memory.
-RUN src=$(go env GOMODCACHE)/github.com/fabriziosalmi/caddy-waf@${CADDY_WAF_VERSION} && \
+RUN src=/src-caddy-waf && \
     mkdir -p /etc/caddy/waf && \
     jq -s 'add | unique_by(.id) | map(select(.phase <= 2) | .action = "log")' \
         $src/rules.json $src/rules/*.json >/etc/caddy/waf/rules.json && \

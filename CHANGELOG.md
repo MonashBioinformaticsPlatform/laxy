@@ -134,8 +134,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `shell-notebook` (generally unused)
 
 ### Security
-- The proxy sets HSTS, `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin` on both sites, and `X-Frame-Options: DENY` on the frontend. Caddy's TLS defaults (TLS 1.2+) replace hand-set ciphers. API request bodies are limited to 100 MB (was 1 TB). Port 80 only redirects the configured host names. Caddy's access log redacts `access_token`.
-- The [caddy-waf](https://github.com/fabriziosalmi/caddy-waf) web application firewall inspects requests on prod and dev, with all rules in log-only mode while normal traffic is profiled. Site-specific rules can be added from the gitignored `caddy/waf.d/`.
+- The proxy sets HSTS, `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin` on both sites, and `X-Frame-Options: DENY` on the frontend. Caddy's TLS defaults (TLS 1.2+) replace hand-set ciphers. API request bodies are limited to 100 MB (was 1 TB). Port 80 only redirects the configured host names.
+- Tokens are shortened in logs: `access_token` values to their first 6 characters (Caddy and WAF logs, Django and gunicorn request lines) and JWTs to their last 6, including the per-job callback JWTs that Celery logged in full in task results and a Django debug line.
+- The [caddy-waf](https://github.com/fabriziosalmi/caddy-waf) web application firewall inspects requests on prod and dev, with all rules in log-only mode while normal traffic is profiled. Site-specific rules can be added from the gitignored `caddy/waf.d/`. It is built with a small patch (`docker/laxy-static-caddy/caddy-waf-redact-uri.patch`) so its per-request log line doesn't record tokens.
 - The Laxy image and prod app services (`django`, `queue-*`, `celery-beat`, `flower`) run as the unprivileged `laxy` user instead of root, with `no-new-privileges` and all Linux capabilities dropped in every environment. CI checks this with `scripts/check-container-users.sh`. Prod's `celerybeat-schedule` volume must be owned by uid 999.
 - Password hashers updated to prioritise Argon2
 - JWT token handling modernised with djangorestframework-simplejwt

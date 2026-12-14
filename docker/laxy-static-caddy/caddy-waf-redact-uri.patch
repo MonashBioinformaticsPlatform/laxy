@@ -1,0 +1,40 @@
+--- a/handler.go	2026-12-14 13:29:11.871377132 +1100
++++ b/handler.go	2026-12-14 13:29:11.889891810 +1100
+@@ -233,12 +233,20 @@
+ 	return false
+ }
+ 
++// loggedURI is the request URI with sensitive query values redacted, as in prepareLogFields.
++func (m *Middleware) loggedURI(r *http.Request) string {
++	if r.URL.RawQuery == "" || !m.redactEnabled() {
++		return r.RequestURI
++	}
++	return r.URL.EscapedPath() + "?" + m.redactQueryParams(r.URL.RawQuery)
++}
++
+ // logRequestStart logs the start of WAF evaluation.
+ func (m *Middleware) logRequestStart(r *http.Request, logID string) {
+ 	m.logger.Info("WAF request evaluation started",
+ 		zap.String("log_id", logID),
+ 		zap.String("method", r.Method),
+-		zap.String("uri", r.RequestURI),
++		zap.String("uri", m.loggedURI(r)),
+ 		zap.String("remote_address", r.RemoteAddr),
+ 		zap.String("user_agent", r.UserAgent()),
+ 	)
+--- a/logging.go	2026-12-14 13:29:11.871425503 +1100
++++ b/logging.go	2026-12-14 13:29:11.889713255 +1100
+@@ -198,7 +198,12 @@
+ 			if len(keyValue) == 2 {
+ 				key := strings.ToLower(keyValue[0])
+ 				if m.isSensitiveQueryParamKey(key) { // Use helper function for sensitive key check
+-					parts[i] = keyValue[0] + "=REDACTED"
++					// Keep a short prefix of long values so requests can be matched to a token when debugging
++					if len(keyValue[1]) > 12 {
++						parts[i] = keyValue[0] + "=" + keyValue[1][:6] + "..."
++					} else {
++						parts[i] = keyValue[0] + "=REDACTED"
++					}
+ 				}
+ 			}
+ 		}

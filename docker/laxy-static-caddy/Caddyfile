@@ -16,10 +16,9 @@
 			roll_size 100MiB
 			roll_keep 10
 		}
+		# Keep the first 6 characters of access tokens, enough to tell links apart
 		format filter {
-			request>uri query {
-				replace access_token REDACTED
-			}
+			request>uri regexp "(access_token=[^&]{6})[^&]*" "${1}..."
 		}
 	}
 }

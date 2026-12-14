@@ -21,7 +21,7 @@ import environ
 
 # from celery.schedules import crontab
 
-from laxy.utils import get_secret_key
+from laxy.utils import get_secret_key, install_log_token_redaction
 
 logger = logging.getLogger(__name__)
 
@@ -877,3 +877,4 @@ LOGGING = {
         # },
     },
 }
+install_log_token_redaction()
