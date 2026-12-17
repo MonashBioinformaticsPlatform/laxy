@@ -52,6 +52,9 @@ http:// {
 		Content-Security-Policy "default-src https: * 'unsafe-eval' 'unsafe-inline'; font-src *; img-src * data:; script-src * 'unsafe-inline' 'unsafe-eval'; style-src * 'unsafe-inline';"
 	}
 	route {
+		# Site-specific access rules kept out of the public repo (eg an IP allowlist),
+		# bind-mounted from the host's caddy/site.d/. Before the WAF so blocked requests skip it.
+		import /etc/caddy/site.d/*.caddy
 		import waf_{$LAXY_WAF:on}
 		root * /srv/frontend
 		file_server
@@ -64,6 +67,9 @@ http:// {
 		max_size 100MB
 	}
 	route {
+		# Site-specific access rules kept out of the public repo (eg an IP allowlist),
+		# bind-mounted from the host's caddy/site.d/. Before the WAF so blocked requests skip it.
+		import /etc/caddy/site.d/*.caddy
 		import waf_{$LAXY_WAF:on}
 		reverse_proxy {
 			# Re-resolve so scaled or restarted django replicas are picked up without a restart

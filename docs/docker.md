@@ -169,6 +169,23 @@ rule_file /etc/caddy/waf.d/local-rules.json
 
 The rule file format is described in the caddy-waf [rules docs](https://github.com/fabriziosalmi/caddy-waf/blob/main/docs/rules.md); use `"action": "block"` for rules that should block. Rule files are reloaded when they change. After adding or changing a `.caddy` file, run `docker compose ... exec caddy caddy reload --config /etc/caddy/Caddyfile`. To take the WAF out of the request path, set `LAXY_WAF=off` in `.env` and recreate the `caddy` container.
 
+Site-specific access rules go in `caddy/site.d/` (gitignored), mounted at `/etc/caddy/site.d`. Every `*.caddy` file there is included at the start of both the frontend and API site routes, before the WAF. For example, to allow only some networks and show everyone else a message, `caddy/site.d/ip-allowlist.caddy`:
+
+```caddyfile
+@offsite {
+	not remote_ip 192.0.2.0/24 2001:db8::/32
+	# Let an uptime monitor reach the health check
+	not path /api/v1/ping/
+}
+header @offsite Content-Type "text/html; charset=utf-8"
+header @offsite Cache-Control "no-store"
+respond @offsite <<HTML
+	<!doctype html><title>Access restricted</title><p>Please connect to the VPN.</p>
+	HTML 403
+```
+
+Caddy only sees the real client address if nothing in front of it rewrites the source (Docker's default iptables port publishing preserves it). Check `remote_ip` in `/data/logs/access.log` before relying on `remote_ip` matchers. To turn a file off, rename it so it no longer ends in `.caddy`. After adding, renaming or editing a file, run `docker compose ... exec caddy caddy reload --config /etc/caddy/Caddyfile`; an invalid config is rejected and the running one is kept.
+
 #### Container users
 
 The Laxy image runs as `laxy` (uid/gid 999), and prod sets `user: laxy` on the app services. The `celerybeat-schedule` volume must be owned by 999:

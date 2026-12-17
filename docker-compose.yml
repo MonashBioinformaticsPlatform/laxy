@@ -177,6 +177,8 @@ services:
       - caddy_config:/config
       # Site-specific WAF directives that are not committed (see docs/docker.md)
       - ./caddy/waf.d:/etc/caddy/waf.d:ro
+      # Site-specific access rules that are not committed, eg an IP allowlist (see docs/docker.md)
+      - ./caddy/site.d:/etc/caddy/site.d:ro
     restart: unless-stopped
     depends_on:
       - django
