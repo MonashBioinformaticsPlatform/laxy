@@ -1018,7 +1018,8 @@ def estimate_job_tarball_size(
                 return task_data
 
         with fabsettings(
-            gateway=gateway, host_string=host, user=remote_username, key=private_key
+            gateway=gateway, host_string=host, user=remote_username, key=private_key,
+            warn_only=True,
         ):
             with cd(job_path):
                 with shell_env(**environment):
@@ -1049,8 +1050,18 @@ def estimate_job_tarball_size(
                     else:
                         task_result["stdout"] = result.stdout.strip()
                         task_result["stderr"] = result.stderr.strip()
+                        # A missing job directory or other failed command is a
+                        # normal task failure, not a Fabric abort/SystemExit.
+                        raise RuntimeError(
+                            f"Failed to estimate tarball size for Job {job.id}: "
+                            f"{result.stderr.strip() or 'command failed'}"
+                        )
 
     except BaseException as ex:
+        if isinstance(ex, SystemExit):
+            # Fabric raises SystemExit on abort; Celery cannot serialise that
+            # as a task result, so surface a normal exception with its message.
+            ex = RuntimeError(str(ex) or "Fabric command aborted")
         message = get_traceback_message(ex)
         self.update_state(state=states.FAILURE, meta=message)
         if not optional:
