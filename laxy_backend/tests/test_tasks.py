@@ -1,6 +1,9 @@
+import base64
+import contextlib
 import os
 import sys
 import tempfile
+from unittest.mock import patch
 from pathlib import Path
 
 from datetime import datetime
@@ -317,3 +320,102 @@ class TasksTest(TestCase):
         for f in job.get_files():
             self.assertTrue(f.location.startswith(f"laxy+sftp://{archive_compute.id}"))
             self.assertEqual(f.locations.count(), 1)
+
+
+def _run_estimate_task(result=None, error=None):
+    """Run estimate_job_tarball_size without touching the database or SSH."""
+    import contextlib
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock, patch
+
+    job_tasks = __import__("laxy_backend.tasks.job", fromlist=["x"])
+    job = SimpleNamespace(id="job1", expired=False, params={}, compute_resource=None)
+    job.save = lambda **kw: None
+    job.get_files = lambda: []
+    compute = SimpleNamespace(
+        host="host", gateway_server=None, queue_type="slurm",
+        private_key="key", available=True, extra={"username": "user"},
+    )
+    seen = {}
+
+    class _FabSettings:
+        def __init__(self, **kwargs):
+            seen["fabsettings"] = kwargs
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    task = job_tasks.estimate_job_tarball_size
+    transaction = MagicMock()
+    transaction.atomic.return_value = contextlib.nullcontext()
+    patches = [
+        patch.object(job_tasks.Job.objects, "get", return_value=job),
+        patch.object(job_tasks, "_init_fabric_env"),
+        patch.object(job_tasks, "get_compute_resources_for_files", return_value=[compute]),
+        patch.object(job_tasks, "job_path_on_compute", return_value="/remote/job"),
+        patch.object(job_tasks, "fabsettings", _FabSettings),
+        patch.object(job_tasks, "cd", return_value=contextlib.nullcontext()),
+        patch.object(job_tasks, "shell_env", return_value=contextlib.nullcontext()),
+        patch.object(job_tasks, "transaction", transaction),
+        patch.object(job_tasks, "run", return_value=result, side_effect=error),
+        patch.object(task, "update_state"),
+    ]
+    return task, patches, seen
+
+
+def test_estimate_job_tarball_size_failed_command_raises_runtime_error():
+    from types import SimpleNamespace
+    task, patches, seen = _run_estimate_task(result=SimpleNamespace(
+        succeeded=False, stdout="", stderr="cd: no such file or directory", return_code=1))
+    for p in patches:
+        p.start()
+    try:
+        raised = None
+        try:
+            task.run(dict(job_id="job1"))
+        except BaseException as exc:
+            raised = exc
+    finally:
+        for p in reversed(patches):
+            p.stop()
+    assert isinstance(raised, RuntimeError)
+    assert "Failed to estimate tarball size" in str(raised)
+    assert "cd: no such file or directory" in str(raised)
+    assert seen["fabsettings"].get("warn_only") is True
+
+
+def test_estimate_job_tarball_size_uses_warn_only():
+    from types import SimpleNamespace
+    task, patches, seen = _run_estimate_task(result=SimpleNamespace(
+        succeeded=True, stdout="1234", stderr="", return_code=0))
+    for p in patches:
+        p.start()
+    try:
+        task_data = task.run(dict(job_id="job1"))
+    finally:
+        for p in reversed(patches):
+            p.stop()
+    assert task_data["result"]["tarball_size"] == 1234
+    assert seen["fabsettings"].get("warn_only") is True
+
+
+def test_estimate_job_tarball_size_converts_fabric_system_exit():
+    task, patches, seen = _run_estimate_task(
+        error=SystemExit("Fatal error: run() received nonzero return code 1"))
+    for p in patches:
+        p.start()
+    try:
+        raised = None
+        try:
+            task.run(dict(job_id="job1"))
+        except BaseException as exc:
+            raised = exc
+    finally:
+        for p in reversed(patches):
+            p.stop()
+    assert isinstance(raised, RuntimeError)
+    assert "Fatal error" in str(raised)
+    assert not isinstance(raised, SystemExit)
